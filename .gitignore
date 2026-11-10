@@ -40,3 +40,6 @@ venv/
 
 # Agent scratch temp (see user workflow)
 tmp/
+
+# 独立工作区（git worktree），避免把分支内容提交进仓库
+.worktrees/
