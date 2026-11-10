@@ -7,7 +7,7 @@ import { READING_FONT_STACK } from './appearance';
 /**
  * 独立应用配置：~/.markly/config.json（与 VSCode 扩展配置项同名，复用 ExtensionConfig 类型）。
  * 纯 Node 实现（fs + os），不依赖 electron-store，便于单测。
- * electron-store 仅用于 webview 状态记忆（getState/setState），见 main.ts。
+ * webview 状态记忆用自研 JsonStore（electron/jsonStore.ts，纯 fs），见 main.ts。
  */
 
 const CONFIG_DIR = path.join(os.homedir(), '.markly');

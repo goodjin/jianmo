@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, ipcMain, dialog, Menu, nativeTheme, scre
 import * as path from 'path';
 import * as fs from 'fs';
 import { fileURLToPath } from 'url';
-import Store from 'electron-store';
+import { JsonStore } from './jsonStore';
 import { createHostBridge } from './hostBridge';
 import { loadAppConfig, saveAppConfigPatch } from './config';
 import { normalizeAppearancePatch, normalizeFontFamily, readAppearance } from './appearance';
@@ -103,7 +103,7 @@ let rendererEditing = false;
 /** 未保存都处理完之后，允许窗口真正关掉。 */
 let allowClose = false;
 let pendingFiles: string[] = [];
-let store: Store;
+let store: JsonStore;
 /** hostBridge 持有同一个对象引用，改这里的字段即刻影响下一次预览渲染。 */
 let appConfig: ExtensionConfig;
 /** 阅读偏好：选择即复制、自动换行、同时打开的标签上限。和 appConfig 一起从 ~/.markly/config.json 读出。 */
@@ -1120,7 +1120,7 @@ app.whenReady().then(() => {
   } catch {
     /* ignore */
   }
-  store = new Store({ name: 'markly-state', cwd: stateDir });
+  store = new JsonStore({ name: 'markly-state', cwd: stateDir });
 
   appConfig = loadAppConfig();
   readerPrefs = readReaderPrefs(appConfig);

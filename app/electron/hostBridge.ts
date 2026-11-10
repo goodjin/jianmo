@@ -1,7 +1,7 @@
 import { shell } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
-import type Store from 'electron-store';
+import type { JsonStore } from './jsonStore';
 import type { ExtensionConfig, ExtensionMessage, WebViewMessage } from '../../src/types';
 import { buildExportHtmlString } from '../../src/core/export/htmlExport';
 import { previewKindFromName } from './documentKind';
@@ -25,7 +25,7 @@ import { saveAppConfigPatch } from './config';
  */
 export interface HostBridgeOptions {
   config: ExtensionConfig;
-  store: Store;
+  store: JsonStore;
   sendToRenderer: (msg: ExtensionMessage) => void;
   getCurrentContent: () => string;
   getCurrentFilePath?: () => string | null;
