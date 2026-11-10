@@ -12,6 +12,8 @@ import { buildExportHtmlStyle } from './exportHtmlStyle';
 import {
   buildMermaidExportBootstrapScript,
   getMermaidExportDocumentCss,
+  getMermaidUnavailableFallbackCss,
+  MERMAID_AWAIT_CLASS,
   transformMermaidFencesForExport,
   type MermaidScriptBundling,
 } from './mermaidExport';
@@ -318,6 +320,7 @@ export function buildHtmlDocument(content: string, tocHtml: string, opts: HtmlEx
   const { darkMode } = opts;
   const printFriendly = opts.htmlTheme === 'print-friendly';
   const bodyClass = printFriendly ? 'markly-export-print-friendly' : '';
+  const mermaidBoot = buildMermaidDocumentScript(opts, content.includes(MERMAID_AWAIT_CLASS));
 
   return `<!DOCTYPE html>
 <html lang="zh-CN">
@@ -507,9 +510,24 @@ ${buildExportHtmlStyle({ darkMode, printFriendly })}
       }
   })();
   </script>
-${buildMermaidExportBootstrapScript(opts.darkMode ? 'dark' : 'default', {
-    bundling: opts.mermaidScriptBundling ?? 'embedded',
-  })}
+${mermaidBoot}
 </body>
 </html>`;
+}
+
+/**
+ * 文档尾部 Mermaid 引导脚本的容错构建：
+ * - 无 mermaid 围栏 → 不注入任何脚本/样式（0.8.25 起打包不再带 node_modules，避免无谓的资源读取）；
+ * - 有围栏且资源可用 → 正常注入（embedded 内联 / external CDN）；
+ * - 有围栏但 embedded 资源缺失 → 降级为源码块样式，只影响图表位置，不抛错、不影响其余内容。
+ */
+function buildMermaidDocumentScript(opts: HtmlExportOptions, hasMermaid: boolean): string {
+  if (!hasMermaid) return '';
+  try {
+    return buildMermaidExportBootstrapScript(opts.darkMode ? 'dark' : 'default', {
+      bundling: opts.mermaidScriptBundling ?? 'embedded',
+    });
+  } catch {
+    return `<style>${getMermaidUnavailableFallbackCss()}</style>`;
+  }
 }

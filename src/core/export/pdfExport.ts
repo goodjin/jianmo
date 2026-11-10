@@ -17,6 +17,8 @@ import { highlightFencedCodeInHtml } from './codeHighlight';
 import {
   buildMermaidExportBootstrapScript,
   getMermaidExportDocumentCss,
+  getMermaidUnavailableFallbackCss,
+  MERMAID_AWAIT_CLASS,
   transformMermaidFencesForExport,
   type ExportMermaidTheme,
   type MermaidScriptBundling,
@@ -299,9 +301,18 @@ export function buildPdfHtmlDocument(
   const bodyClass = `markly-pdf markly-pdf--${template}`;
   const extraCss = getPdfTemplateExtraCss(template);
   const mermaidTheme: ExportMermaidTheme = opts?.mermaidTheme ?? 'default';
-  const mermaidBoot = buildMermaidExportBootstrapScript(mermaidTheme, {
-    bundling: opts?.mermaidScriptBundling ?? 'embedded',
-  });
+  // 与 buildHtmlDocument 一致的容错：无图不注入；embedded 资源缺失降级为源码块，不阻断导出
+  const hasMermaid = content.includes(MERMAID_AWAIT_CLASS);
+  let mermaidBoot = '';
+  if (hasMermaid) {
+    try {
+      mermaidBoot = buildMermaidExportBootstrapScript(mermaidTheme, {
+        bundling: opts?.mermaidScriptBundling ?? 'embedded',
+      });
+    } catch {
+      mermaidBoot = `<style>${getMermaidUnavailableFallbackCss()}</style>`;
+    }
+  }
   return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>

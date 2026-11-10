@@ -44,6 +44,42 @@ export type MermaidScriptBundling = 'embedded' | 'external';
 export const MERMAID_CDN_MIN_JS =
   'https://cdn.jsdelivr.net/npm/mermaid@11.14.0/dist/mermaid.min.js';
 
+/** `transformMermaidFencesForExport` 产出的待渲染容器类名（同时用于文档内是否含图判定） */
+export const MERMAID_AWAIT_CLASS = 'markly-mermaid-await';
+
+/**
+ * Mermaid 资源缺失时的降级样式：图表位置退化为源码块 + 提示标题，
+ * 仅影响 mermaid 围栏本身，文档其余内容照常渲染（配合调用方 try/catch 使用）。
+ * 容器 div 内已带转义后的图源文本，`pre-wrap` 即可原样展示。
+ */
+export function getMermaidUnavailableFallbackCss(): string {
+  return `
+    .markly-mermaid-await {
+      margin: 0 0 16px 0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.6;
+      text-align: left;
+      white-space: pre-wrap;
+      word-break: break-word;
+      overflow-x: auto;
+      border: 1px solid rgba(127, 127, 127, 0.45);
+      border-radius: 8px;
+      padding: 12px 14px;
+      background: rgba(127, 127, 127, 0.08);
+    }
+    .markly-mermaid-await::before {
+      content: "⚠ Mermaid 暂未渲染：缺少本地 mermaid.min.js。可在 设置 → 导出 → 图表 将 Mermaid 脚本注入方式改为 external（需联网），或重装应用。";
+      display: block;
+      margin-bottom: 8px;
+      font-family: -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      font-size: 12px;
+      font-weight: 600;
+      opacity: 0.75;
+    }
+  `;
+}
+
 /** 注入到 `buildHtmlDocument` / `buildPdfHtmlDocument` 的 `<style>` 内 */
 export function getMermaidExportDocumentCss(): string {
   return `
@@ -85,16 +121,20 @@ export function transformMermaidFencesForExport(html: string, markdown?: string)
 }
 
 export function readMermaidMinJsFromDisk(): string {
-  // 优先使用扩展包内资源（安装态必然存在；不依赖用户机器上的 node_modules）
+  // 优先使用包根内自带资源（安装态必然存在；不依赖用户机器上的 node_modules）：
+  // - resources/mermaid.min.js：VSCode 扩展（vsce 打包自带）
+  // - vendor/mermaid.min.js：桌面版（electron-builder 由构建脚本从 node_modules 拷入）
   try {
-    // esbuild bundle 下 __dirname 仍可用；向上找 package.json 作为扩展根目录
+    // esbuild bundle 下 __dirname 仍可用；向上找 package.json 作为包根目录
     let dir = __dirname;
     for (let i = 0; i < 8; i++) {
       const pkg = path.join(dir, 'package.json');
       if (fs.existsSync(pkg) && fs.statSync(pkg).isFile()) {
-        const res = path.join(dir, 'resources', 'mermaid.min.js');
-        if (fs.existsSync(res) && fs.statSync(res).isFile()) {
-          return fs.readFileSync(res, 'utf-8');
+        for (const rel of ['resources/mermaid.min.js', 'vendor/mermaid.min.js']) {
+          const res = path.join(dir, rel);
+          if (fs.existsSync(res) && fs.statSync(res).isFile()) {
+            return fs.readFileSync(res, 'utf-8');
+          }
         }
         break;
       }

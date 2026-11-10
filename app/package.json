@@ -8,7 +8,7 @@
   "main": "dist/app/electron/main.cjs",
   "scripts": {
     "build:renderer": "vite build",
-    "build:main": "esbuild electron/main.ts --bundle --outfile=dist/app/electron/main.cjs --platform=node --format=cjs --external:electron --external:mermaid --alias:katex=./node_modules/katex --alias:marked=./node_modules/marked && esbuild electron/preload.ts --bundle --outfile=dist/app/electron/preload.cjs --platform=node --format=cjs --external:electron",
+    "build:main": "esbuild electron/main.ts --bundle --outfile=dist/app/electron/main.cjs --platform=node --format=cjs --external:electron --external:mermaid --alias:katex=./node_modules/katex --alias:marked=./node_modules/marked && esbuild electron/preload.ts --bundle --outfile=dist/app/electron/preload.cjs --platform=node --format=cjs --external:electron && mkdir -p vendor && cp node_modules/mermaid/dist/mermaid.min.js vendor/mermaid.min.js",
     "build": "npm run build:renderer && npm run build:main",
     "start": "npm run build && electron .",
     "test": "vitest run",
@@ -51,6 +51,7 @@
     "files": [
       "dist/app/**/*",
       "fonts/**/*",
+      "vendor/**/*",
       "package.json",
       "!**/*.map",
       "!**/*.ts"
