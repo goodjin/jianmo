@@ -89,7 +89,19 @@ function measure(): void {
     canScrollRight.value = false;
     return;
   }
-  const edges = tabScrollEdges(el.scrollLeft, el.clientWidth, el.scrollWidth);
+  const tabs = el.querySelectorAll<HTMLElement>('.tab');
+  const span =
+    tabs.length > 0
+      ? tabs[tabs.length - 1]!.getBoundingClientRect().right -
+        tabs[0]!.getBoundingClientRect().left
+      : 0;
+  // jsdom 没有布局，rect 全是 0，退回 scrollWidth 保持旧行为。
+  const edges = tabScrollEdges(
+    el.scrollLeft,
+    el.clientWidth,
+    el.scrollWidth,
+    span > 0 ? span : el.scrollWidth
+  );
   canScrollLeft.value = edges.left;
   canScrollRight.value = edges.right;
 }
@@ -147,7 +159,9 @@ watch(
   min-height: 40px;
   min-width: 0;
   box-sizing: border-box;
-  overflow: hidden;
+  /* 只用 clip 横向裁，纵向留出来给右侧三个点的下拉菜单，hidden 会把菜单整个裁掉。 */
+  overflow-x: clip;
+  overflow-y: visible;
   background: var(--markly-surface, #f6f8fa);
 }
 .tab-bar::after {

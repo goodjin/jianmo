@@ -8,6 +8,8 @@ import {
   parseRecentFiles,
   removeRecentFile,
   renameRecentFile,
+  renameRecentSubtree,
+  removeRecentSubtree,
   upsertRecentFile,
 } from './recentFiles';
 
@@ -127,6 +129,35 @@ describe('formatOpenedAt', () => {
 
   it('非法时间戳返回空串', () => {
     expect(formatOpenedAt(Number.NaN, now)).toBe('');
+  });
+});
+
+describe('renameRecentSubtree / removeRecentSubtree', () => {
+  const list = [
+    { path: '/docs/a.md', openedAt: 3 },
+    { path: '/docs/notes/b.md', openedAt: 2 },
+    { path: '/docs-other/x.md', openedAt: 1 },
+  ];
+
+  it('文件夹改名后，目录下所有记录换成新前缀，旁边的目录不动', () => {
+    const next = renameRecentSubtree(list, '/docs', '/docs2');
+    expect(next.map((r) => r.path)).toEqual([
+      '/docs2/a.md',
+      '/docs2/notes/b.md',
+      '/docs-other/x.md',
+    ]);
+    expect(next.map((r) => r.openedAt)).toEqual([3, 2, 1]);
+  });
+
+  it('目标路径已存在时丢掉旧的，避免出现两条一样的记录', () => {
+    const withDest = [...list, { path: '/docs2/a.md', openedAt: 9 }];
+    const next = renameRecentSubtree(withDest, '/docs', '/docs2');
+    expect(next.filter((r) => r.path === '/docs2/a.md')).toHaveLength(1);
+  });
+
+  it('删掉文件夹后，目录里所有记录一起清掉', () => {
+    const next = removeRecentSubtree(list, '/docs');
+    expect(next.map((r) => r.path)).toEqual(['/docs-other/x.md']);
   });
 });
 

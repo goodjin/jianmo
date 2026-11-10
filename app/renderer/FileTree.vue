@@ -34,7 +34,7 @@
           <button type="button" role="menuitem" class="tree-menu-danger" @click="askTrash">删除</button>
         </template>
         <template v-else>
-          <p class="tree-menu-confirm">要把「{{ menu.name }}」移到废纸篓吗？</p>
+          <p class="tree-menu-confirm">要把{{ menu.kind === 'dir' ? '文件夹' : '文件' }}「{{ menu.name }}」移到废纸篓吗？</p>
           <p v-if="menu.error" class="tree-menu-error">{{ menu.error }}</p>
           <button
             type="button"
@@ -90,6 +90,7 @@ const rootBusy = computed(
 interface FileMenuState {
   path: string;
   name: string;
+  kind: 'dir' | 'file';
   x: number;
   y: number;
   confirming: boolean;
@@ -261,17 +262,25 @@ function placeMenu(x: number, y: number, height: number): { x: number; y: number
 }
 
 function openFileMenu(entry: FileTreeEntry, x: number, y: number): void {
-  if (entry.kind !== 'file') return;
   cancelRename();
-  const placed = placeMenu(x, y, 188);
+  const placed = placeMenu(x, 188);
   menu.value = {
     path: entry.path,
     name: entry.name,
+    kind: entry.kind,
     confirming: false,
     busy: false,
     error: '',
     ...placed,
   };
+}
+
+/** 改名后树里对旧路径的展开记录已经失效，丢掉它们，让旧目录重新读盘。 */
+function forgetPath(target: string): void {
+  for (const key of Object.keys(expanded)) {
+    if (isPathUnderRoot(target, key)) delete expanded[key];
+  }
+  delete cache[target];
 }
 
 function askTrash(): void {
@@ -292,6 +301,7 @@ async function confirmTrash(): Promise<void> {
     return;
   }
   closeMenu();
+  forgetPath(current.path);
   const parent = parentDir(current.path);
   if (parent) await fetchDir(parent);
 }
@@ -348,6 +358,7 @@ async function commitRename(): Promise<void> {
     }
     renamingPath.value = '';
     renameError.value = '';
+    forgetPath(from);
     const parent = parentDir(from);
     if (parent) await fetchDir(parent);
   } finally {

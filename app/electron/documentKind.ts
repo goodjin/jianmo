@@ -11,14 +11,19 @@
 import type { OsFileAssociation } from './fileAssociations';
 
 export type StructuredKind = 'json' | 'jsonl';
-export type PreviewKind = 'markdown' | StructuredKind | 'plain';
+export type TableKind = 'csv' | 'tsv';
+export type HtmlKind = 'html';
+export type PreviewKind = 'markdown' | StructuredKind | TableKind | HtmlKind | 'plain';
 
 /** 当作 Markdown 渲染。安装包里这一组是文档的主人。 */
 export const MARKDOWN_EXTENSIONS = ['md', 'markdown', 'mdx', 'mkd', 'mkdn', 'mdown', 'mdwn'] as const;
 
 /** JSON 树。geojson 是 JSON；ndjson 按行，和 JSONL 一样。jsonc / json5 不是严格 JSON，当普通文本。 */
-const JSON_TREE_EXTENSIONS = ['json', 'geojson'] as const;
-const JSONL_EXTENSIONS = ['jsonl', 'ndjson'] as const;
+export const JSON_TREE_EXTENSIONS = ['json', 'geojson'] as const;
+export const JSONL_EXTENSIONS = ['jsonl', 'ndjson'] as const;
+
+/** HTML 网页按静态页面渲染。片段式文件也补上文档骨架，脚本一律不执行。 */
+export const HTML_EXTENSIONS = ['html', 'htm', 'xhtml'] as const;
 
 /**
  * 干净的系统上通常没有默认程序。安装后双击用 Markly 打开。
@@ -206,6 +211,7 @@ const DOTFILE_TEXT_NAMES = [
 const JSON_TREE_SET = new Set<string>(JSON_TREE_EXTENSIONS);
 const JSONL_SET = new Set<string>(JSONL_EXTENSIONS);
 const MARKDOWN_SET = new Set<string>(MARKDOWN_EXTENSIONS);
+const HTML_SET = new Set<string>(HTML_EXTENSIONS);
 const EXTENSIONLESS_SET = new Set<string>(EXTENSIONLESS_TEXT_NAMES);
 const DOTFILE_SET = new Set<string>(DOTFILE_TEXT_NAMES);
 
@@ -274,6 +280,19 @@ export function structuredKindFromName(name: string): StructuredKind | null {
   return null;
 }
 
+/** CSV / TSV 走表格预览。分隔符只按扩展名定，不猜文件内容。 */
+export function tableKindFromName(name: string): TableKind | null {
+  const ext = fileExtension(name);
+  if (ext === 'csv') return 'csv';
+  if (ext === 'tsv') return 'tsv';
+  return null;
+}
+
+/** .html / .htm / .xhtml 走静态网页预览。只按最后一个扩展名认，别的仍是普通文本。 */
+export function htmlKindFromName(name: string): HtmlKind | null {
+  return HTML_SET.has(fileExtension(name)) ? 'html' : null;
+}
+
 /**
  * 预览怎么画。没有路径的空白标签仍是 Markdown。
  * 其它文本不送进 Markdown，避免井号和星号被排成标题和强调。
@@ -281,7 +300,7 @@ export function structuredKindFromName(name: string): StructuredKind | null {
 export function previewKindFromName(name: string): PreviewKind {
   if (!fileBasename(name)) return 'markdown';
   if (isMarkdownFileName(name)) return 'markdown';
-  return structuredKindFromName(name) ?? 'plain';
+  return structuredKindFromName(name) ?? tableKindFromName(name) ?? htmlKindFromName(name) ?? 'plain';
 }
 
 /** 文件树、打开对话框、拖拽候选：只看名字像不像文本。 */

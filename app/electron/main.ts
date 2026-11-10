@@ -39,7 +39,7 @@ import {
 import { toSelectionClipboardText } from './selectionCopy';
 import { listMarkdownFilesPage } from './dirMarkdown';
 import { listFileTree } from './fileTree';
-import { filesystemRootOf } from './fileTreeModel';
+import { filesystemRootOf, isPathUnderRoot } from './fileTreeModel';
 import {
   attachOversizedWindowGuard,
   bindWindowRevealEvents,
@@ -53,7 +53,9 @@ import {
   DIR_MD_PAGE_SIZE,
   parseRecentFiles,
   removeRecentFile,
+  removeRecentSubtree,
   renameRecentFile,
+  renameRecentSubtree,
   upsertRecentFile,
   type RecentFileRecord,
 } from './recentFiles';
@@ -75,7 +77,9 @@ import {
   openFileTab,
   openSettingsTab,
   closeTabsForPath,
+  closeTabsUnderPath,
   renameFileInTabs,
+  renameSubtreeInTabs,
   leastRecentlyViewedId,
   noteTabViewed,
   revertTabContent,
@@ -421,6 +425,15 @@ async function loadFileAsking(p: string, opts?: { quietBinary?: boolean }): Prom
   loadFile(resolved);
 }
 
+/** 这个路径是目录还是文件。查不到时当文件。 */
+function isDirectoryPath(p: string): boolean {
+  try {
+    return fs.statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 /** 改名后标签和最近打开都换成新路径，窗口标题跟着变。 */
 function renameOpenedFile(from: string, nextName: string): { ok: boolean; path: string; error: string } {
   const result = applyFileRename(from, nextName, {
@@ -437,9 +450,9 @@ function renameOpenedFile(from: string, nextName: string): { ok: boolean; path: 
         },
         (a, b) => fs.realpathSync(a) === fs.realpathSync(b)
       ),
-    isFile: (p) => {
+    exists: (p) => {
       try {
-        return fs.existsSync(p) && fs.statSync(p).isFile();
+        return fs.existsSync(p);
       } catch {
         return false;
       }
@@ -454,8 +467,12 @@ function renameOpenedFile(from: string, nextName: string): { ok: boolean; path: 
   });
   if (!result.ok) return { ok: false, path: from, error: result.error };
   if (!result.unchanged) {
-    tabs = renameFileInTabs(tabs, result.from, result.to);
-    writeRecent(renameRecentFile(readRecent(), result.from, result.to));
+    const isDir = isDirectoryPath(result.to);
+    tabs = isDir
+      ? renameSubtreeInTabs(tabs, result.from, result.to)
+      : renameFileInTabs(tabs, result.from, result.to);
+    const recent = readRecent();
+    writeRecent(isDir ? renameRecentSubtree(recent, result.from, result.to) : renameRecentFile(recent, result.from, result.to));
     emitActiveDocument();
   }
   return { ok: true, path: result.to, error: '' };
@@ -467,14 +484,18 @@ async function trashOpenedFile(raw: string): Promise<{ ok: boolean; path: string
   const resolved = requested ? path.resolve(requested) : '';
   const plan = planTrash(resolved, (filePath) => {
     try {
-      return fs.existsSync(filePath) && fs.statSync(filePath).isFile();
+      return fs.existsSync(filePath);
     } catch {
       return false;
     }
   });
   if (!plan.ok) return plan;
   const openDirty = tabs.tabs.find(
-    (tab) => tab.filePath && path.resolve(tab.filePath) === path.resolve(plan.path) && isTabDirty(tab)
+    (tab) =>
+      tab.filePath &&
+      (path.resolve(tab.filePath) === path.resolve(plan.path) ||
+        (isDirectoryPath(plan.path) && isPathUnderRoot(path.resolve(plan.path), path.resolve(tab.filePath)))) &&
+      isTabDirty(tab)
   );
   if (openDirty) {
     const settled = await settleTab(openDirty.id);
@@ -486,10 +507,12 @@ async function trashOpenedFile(raw: string): Promise<{ ok: boolean; path: string
     const detail = error instanceof Error ? error.message.trim() : '';
     return { ok: false, path: plan.path, error: detail || '无法移到废纸篓' };
   }
-  writeRecent(removeRecentFile(removeRecentFile(readRecent(), requested), plan.path));
+  let recent = removeRecentFile(removeRecentFile(readRecent(), requested), plan.path);
+  if (isDirectoryPath(plan.path)) recent = removeRecentSubtree(recent, plan.path);
+  writeRecent(recent);
   const before = tabs;
-  tabs = closeTabsForPath(tabs, requested, nextTabId());
-  if (plan.path !== requested) tabs = closeTabsForPath(tabs, plan.path, nextTabId());
+  tabs = closeTabsUnderPath(tabs, plan.path, nextTabId());
+  if (plan.path !== requested) tabs = closeTabsUnderPath(tabs, plan.path, nextTabId());
   if (tabs !== before) emitActiveDocument();
   return { ok: true, path: plan.path, error: '' };
 }

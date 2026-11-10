@@ -6,6 +6,8 @@
  */
 
 import { displayNameFromPath } from '../renderer/documentMeta';
+import { isPathUnderRoot } from './fileTreeModel';
+import { relocatePath } from './pathRelocate';
 
 export const BLANK_TAB_TITLE = '新标签页';
 export const SETTINGS_TAB_TITLE = '设置';
@@ -271,6 +273,43 @@ export function renameFileInTabs(state: TabsState, fromPath: string, toPath: str
     tabs: state.tabs.map((tab) => (tab.filePath === from ? { ...tab, filePath: to } : tab)),
     activeId: state.activeId,
   };
+}
+
+/** 文件夹改名后，目录下所有已打开文件的标签一起换成新前缀。 */
+export function renameSubtreeInTabs(state: TabsState, fromDir: string, toDir: string): TabsState {
+  const from = String(fromDir ?? '').trim();
+  const to = String(toDir ?? '').trim();
+  if (!from || !to || from === to) return state;
+  let changed = false;
+  const tabs = state.tabs.map((tab) => {
+    if (!tab.filePath || !isPathUnderRoot(from, tab.filePath)) return tab;
+    const next = relocatePath(tab.filePath, from, to);
+    if (next === tab.filePath) return tab;
+    changed = true;
+    return { ...tab, filePath: next };
+  });
+  return changed ? { tabs, activeId: state.activeId } : state;
+}
+
+/** 文件夹删除后，关掉目录里所有打开的文件标签；全部关掉时留一个空白标签。 */
+export function closeTabsUnderPath(state: TabsState, dirPath: string, blankId: string): TabsState {
+  const dir = String(dirPath ?? '').trim();
+  if (!dir) return state;
+  const paths = [
+    ...new Set(
+      state.tabs
+        .filter((tab) => tab.filePath && isPathUnderRoot(dir, tab.filePath))
+        .map((tab) => tab.filePath)
+    ),
+  ];
+  if (paths.length === 0) return state;
+  let next = state;
+  let id = blankId;
+  for (const p of paths) {
+    next = closeTabsForPath(next, p, id);
+    id = `${id}-1`;
+  }
+  return next;
 }
 
 /**

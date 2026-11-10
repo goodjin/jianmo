@@ -8,6 +8,8 @@ import { buildExportHtmlString, exportToHtml } from '../../src/core/export/htmlE
 import type { MermaidScriptBundling } from '../../src/core/export/mermaidExport';
 import { previewKindFromName } from './documentKind';
 import { isAppExportFormat, type AppExportFormat } from './exportTypes';
+import { buildCsvPreviewHtml } from './csvView';
+import { buildHtmlPreviewHtml } from './htmlView';
 import { buildPlainPreviewHtml } from './plainView';
 import { inlineLocalPreviewImages } from './previewImages';
 
@@ -131,13 +133,20 @@ export async function exportMarkdownDocument(input: AppExportInput): Promise<str
   const bundling: MermaidScriptBundling =
     input.mermaidScriptBundling === 'external' ? 'external' : 'embedded';
 
-  if (previewKindFromName(input.sourcePath ?? '') === 'plain') {
-    const html = buildPlainPreviewHtml(input.markdown);
+  const previewKind = previewKindFromName(input.sourcePath ?? '');
+  let plainHtml: string | null = null;
+  if (previewKind === 'plain') plainHtml = buildPlainPreviewHtml(input.markdown);
+  else if (previewKind === 'csv' || previewKind === 'tsv') {
+    plainHtml = buildCsvPreviewHtml(input.markdown, previewKind);
+  } else if (previewKind === 'html') {
+    plainHtml = buildHtmlPreviewHtml(input.markdown);
+  }
+  if (plainHtml !== null) {
     if (input.format === 'html') {
-      fs.writeFileSync(outputPath, html, 'utf8');
+      fs.writeFileSync(outputPath, plainHtml, 'utf8');
       return outputPath;
     }
-    await input.printPdf(html, outputPath, electronPdfOptions(input.pdf));
+    await input.printPdf(plainHtml, outputPath, electronPdfOptions(input.pdf));
     return outputPath;
   }
 

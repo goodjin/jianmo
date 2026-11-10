@@ -11,6 +11,7 @@
       :data-path="entry.path"
     >
       <span class="twist" aria-hidden="true"></span>
+      <span class="tree-icon" :data-icon="iconKey" aria-hidden="true" v-html="iconSvg"></span>
       <input
         class="tree-rename"
         :value="renameDraft"
@@ -39,6 +40,7 @@
       @contextmenu="onContextMenu"
     >
       <span class="twist" aria-hidden="true">{{ twist }}</span>
+      <span class="tree-icon" :data-icon="iconKey" aria-hidden="true" v-html="iconSvg"></span>
       <span class="tree-name">{{ entry.name }}</span>
     </button>
     <ul v-if="entry.kind === 'dir' && open" class="tree-children" role="group">
@@ -60,6 +62,7 @@ import { computed, inject } from 'vue';
 import type { FileTreeEntry } from '../electron/fileTreeModel';
 import FileTreeNode from './FileTreeNode.vue';
 import { FileTreeKey } from './fileTreeContext';
+import { fileIconKey, iconShape, type FileIconKey } from './fileIcon';
 
 const props = defineProps<{ entry: FileTreeEntry; depth: number }>();
 const ctx = inject(FileTreeKey);
@@ -70,6 +73,8 @@ const children = computed(() => ctx?.cache[props.entry.path] ?? []);
 const busy = computed(() => ctx?.loading[props.entry.path] === true && ctx?.cache[props.entry.path] === undefined);
 const err = computed(() => (open.value ? ctx?.errors[props.entry.path] ?? '' : ''));
 const twist = computed(() => (props.entry.kind === 'dir' ? (open.value ? '▾' : '▸') : ''));
+const iconKey = computed<FileIconKey>(() => fileIconKey(props.entry));
+const iconSvg = computed(() => `<svg viewBox="0 0 16 16" width="16" height="16" fill="none">${iconShape(iconKey.value)}</svg>`);
 const renaming = computed(() => !!ctx && ctx.renamingPath.value === props.entry.path);
 const renameDraft = computed(() => (renaming.value ? ctx?.renameDraft.value ?? '' : ''));
 const renameError = computed(() => (renaming.value ? ctx?.renameError.value ?? '' : ''));
@@ -81,7 +86,7 @@ function onClick(): void {
 }
 
 function onContextMenu(ev: MouseEvent): void {
-  if (!ctx || props.entry.kind !== 'file') return;
+  if (!ctx) return;
   ev.preventDefault();
   ctx.openFileMenu(props.entry, ev.clientX, ev.clientY);
 }
@@ -140,6 +145,16 @@ function onCancelRename(): void {
   text-align: center;
   color: var(--markly-textSecondary, #57606a);
 }
+.tree-icon {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--markly-textSecondary, #57606a);
+}
+.tree-icon svg { display: block; }
 .tree-name {
   min-width: 0;
   overflow: hidden;

@@ -2,6 +2,8 @@
  * 最近打开记录：纯函数，不碰 electron-store / fs。
  * 上限 100；同路径再次打开会置顶并刷新 openedAt。
  */
+import { isPathUnderRoot } from './fileTreeModel';
+import { relocatePath } from './pathRelocate';
 
 export const RECENT_FILES_LIMIT = 100;
 export const DIR_MD_PAGE_SIZE = 100;
@@ -59,6 +61,36 @@ export function renameRecentFile(
   if (!from || !to || from === to) return parsed;
   if (parsed.some((rec) => rec.path === to)) return parsed.filter((rec) => rec.path !== from);
   return parsed.map((rec) => (rec.path === from ? { ...rec, path: to } : rec));
+}
+
+/** 文件夹改名后，目录下所有记录换成新前缀；目标已存在时丢掉重复的旧记录。 */
+export function renameRecentSubtree(
+  list: RecentFileRecord[],
+  fromDir: string,
+  toDir: string
+): RecentFileRecord[] {
+  const from = String(fromDir ?? '').trim();
+  const to = String(toDir ?? '').trim();
+  const parsed = parseRecentFiles(list);
+  if (!from || !to || from === to) return parsed;
+  if (!parsed.some((rec) => isPathUnderRoot(from, rec.path))) return parsed;
+  const relocated = parsed.map((rec) =>
+    isPathUnderRoot(from, rec.path) ? { ...rec, path: relocatePath(rec.path, from, to) } : rec
+  );
+  // 新路径已经在列表里时丢掉搬过来的那条，避免两条一样的记录。
+  const seen = new Set<string>();
+  return relocated.filter((rec) => {
+    if (seen.has(rec.path)) return false;
+    seen.add(rec.path);
+    return true;
+  });
+}
+
+/** 文件夹删除后，清掉目录里所有记录。 */
+export function removeRecentSubtree(list: RecentFileRecord[], dirPath: string): RecentFileRecord[] {
+  const dir = String(dirPath ?? '').trim();
+  if (!dir) return parseRecentFiles(list);
+  return parseRecentFiles(list).filter((rec) => !isPathUnderRoot(dir, rec.path));
 }
 
 export function paginateItems<T>(

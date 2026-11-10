@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildStructuredPreviewHtml } from '../electron/jsonView';
+import { buildCsvPreviewHtml } from '../electron/csvView';
+import { buildHtmlPreviewHtml } from '../electron/htmlView';
 import { SELECTION_COPY_TYPE } from '../electron/selectionCopy';
 import { buildPreviewSrcdoc, visibleTextFromHtml } from './previewSrcdoc';
 
@@ -75,6 +77,27 @@ describe('buildPreviewSrcdoc', () => {
     const codesAgain = [...again.querySelectorAll('script')].map((script) => script.textContent || '');
     expect(codesAgain.some((code) => code.includes('MARKLY_COPY_BOX'))).toBe(true);
     expect(twice.split('data-markly-selection-copy').length - 1).toBe(1);
+  });
+
+  it('CSV 表格过 srcdoc 之后表头、单元格和横向滚动层都还在', () => {
+    const html = buildCsvPreviewHtml('name,age\nAlice,30\n', 'csv');
+    const doc = new DOMParser().parseFromString(buildPreviewSrcdoc(html), 'text/html');
+    expect(doc.querySelector('.csv-scroll table')).not.toBeNull();
+    expect([...doc.querySelectorAll('thead th')].map((n) => n.textContent)).toEqual(['name', 'age']);
+    expect([...doc.querySelectorAll('tbody td')].map((n) => n.textContent)).toEqual(['Alice', '30']);
+  });
+
+  it('HTML 网页过 srcdoc 后标题正文在、主题样式在、选择即复制仍挂上', () => {
+    const html = buildHtmlPreviewHtml(
+      '<!DOCTYPE html><html><head><title>页面</title></head><body><h1>标题</h1><p>正文</p></body></html>'
+    );
+    const out = buildPreviewSrcdoc(html);
+    const doc = new DOMParser().parseFromString(out, 'text/html');
+    expect(doc.title).toBe('页面');
+    expect(doc.body.querySelector('h1')?.textContent).toBe('标题');
+    expect(doc.body.querySelector('p')?.textContent).toBe('正文');
+    expect(out).toContain('data-markly-selection-copy');
+    expect(out.split('data-markly-selection-copy').length - 1).toBe(1);
   });
 
   it('正文里冒充 JSON 复制的脚本仍然被删掉', () => {

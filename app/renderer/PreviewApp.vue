@@ -2160,7 +2160,9 @@ html, body, #app {
   grid-column: 2;
   grid-row: 1;
   min-width: 0;
-  overflow: hidden;
+  /* 横向裁掉溢出，纵向留着让三个点的下拉菜单露出来。 */
+  overflow-x: clip;
+  overflow-y: visible;
 }
 .files-resize {
   grid-column: 1;
@@ -2662,8 +2664,19 @@ html, body, #app {
   background: color-mix(in srgb, var(--markly-background, #fff) 92%, transparent);
   color: var(--markly-textSecondary, #57606a);
   cursor: pointer;
+  /* 平时半透明，不抢正文；指过去、键盘聚焦、以及复制后的状态提示恢复清晰。 */
+  opacity: 0.5;
 }
-.doc-copy:hover { background: var(--markly-surfaceHover, #eaeef2); color: var(--markly-text, #24292e); }
+.doc-copy:hover,
+.doc-copy:focus-visible {
+  opacity: 1;
+  background: var(--markly-surfaceHover, #eaeef2);
+  color: var(--markly-text, #24292e);
+}
+.doc-copy.is-copied,
+.doc-copy.is-failed {
+  opacity: 1;
+}
 @media (prefers-reduced-motion: reduce) {
   .doc-copy { transition: none; }
 }

@@ -88,6 +88,10 @@ describe('buildPreviewThemeCss', () => {
     expect(buildPreviewThemeCss(DRACULA)).toContain('font-size: 16px;');
   });
 
+  it('CSV 表格页也去掉默认 body padding', () => {
+    expect(buildPreviewThemeCss(DRACULA)).toMatch(/body:has\(\.csv-view\)\s*\{\s*padding:\s*0/);
+  });
+
   it('正文铺满内容列，不再居中收成一条', () => {
     const css = buildPreviewThemeCss(DRACULA);
     expect(css).toContain('margin: 0;');

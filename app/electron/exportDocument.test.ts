@@ -172,6 +172,75 @@ describe('exportMarkdownDocument', () => {
     expect(html).toContain('&lt;script&gt;');
   });
 
+  it('CSV 导出成表格，逗号不会被当成 Markdown 正文', async () => {
+    const dir = tempDir();
+    const written = await exportMarkdownDocument({
+      format: 'html',
+      markdown: 'name,age\nAlice,30\nBob,25\n',
+      tabKind: 'doc',
+      sourcePath: path.join(dir, 'data.csv'),
+      outputPath: path.join(dir, 'data.html'),
+      documentDir: dir,
+      includeToc: true,
+      htmlTheme: 'default',
+      copyLocalImages: false,
+      mermaidScriptBundling: 'embedded',
+      pdf: pdfConfig,
+      printPdf: vi.fn(),
+    });
+    const html = fs.readFileSync(written, 'utf8');
+    expect(html).toContain('csv-scroll');
+    expect(html).toContain('<thead');
+    expect(html).toContain('Alice');
+    expect(html).not.toContain('class="plain-text"');
+  });
+
+  it('HTML 网页导出成静态页面，脚本去掉但标题正文保留', async () => {
+    const dir = tempDir();
+    const written = await exportMarkdownDocument({
+      format: 'html',
+      markdown:
+        '<!DOCTYPE html><html><head><title>页面</title></head><body><h1>标题</h1><p>正文</p><script>alert(1)</script></body></html>',
+      tabKind: 'doc',
+      sourcePath: path.join(dir, 'page.html'),
+      outputPath: path.join(dir, 'page.html'),
+      documentDir: dir,
+      includeToc: true,
+      htmlTheme: 'default',
+      copyLocalImages: false,
+      mermaidScriptBundling: 'embedded',
+      pdf: pdfConfig,
+      printPdf: vi.fn(),
+    });
+    const html = fs.readFileSync(written, 'utf8');
+    expect(html).toContain('<h1');
+    expect(html).toContain('标题');
+    expect(html).not.toContain('alert(1)');
+    expect(html).not.toContain('class="plain-text"');
+  });
+
+  it('HTML 网页导出 PDF 时同样先清掉脚本', async () => {
+    const dir = tempDir();
+    const printPdf = vi.fn();
+    await exportMarkdownDocument({
+      format: 'pdf',
+      markdown: '<p>正文</p><script>bad()</script>',
+      tabKind: 'doc',
+      sourcePath: path.join(dir, 'page.html'),
+      outputPath: path.join(dir, 'page.pdf'),
+      documentDir: dir,
+      includeToc: true,
+      htmlTheme: 'default',
+      copyLocalImages: false,
+      mermaidScriptBundling: 'embedded',
+      pdf: pdfConfig,
+      printPdf,
+    });
+    const printed = String(printPdf.mock.calls[0]?.[0]);
+    expect(printed).toContain('正文');
+    expect(printed).not.toContain('bad()');
+  });
+
   it('设置页拒绝导出，也不会去写文件', async () => {
     const printPdf = vi.fn();
     await expect(

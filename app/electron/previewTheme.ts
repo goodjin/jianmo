@@ -86,7 +86,8 @@ ${bodyFont}
       margin-left: auto;
       margin-right: auto;
     }
-    body:has(.json-view) {
+    body:has(.json-view),
+    body:has(.csv-view) {
       padding: 0;
     }
     html:has(body.${PREVIEW_WRAP_CLASS}) {

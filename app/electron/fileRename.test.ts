@@ -98,7 +98,7 @@ describe('applyFileRename', () => {
     const rename = vi.fn();
     const result = applyFileRename('/docs/a.md', 'b.md', {
       taken: () => false,
-      isFile: () => true,
+      exists: () => true,
       rename,
     });
     expect(result).toEqual({ ok: true, from: '/docs/a.md', to: '/docs/b.md', unchanged: false });
@@ -108,23 +108,34 @@ describe('applyFileRename', () => {
   it('同名、重名、找不到文件时都不改磁盘', () => {
     const rename = vi.fn();
     expect(
-      applyFileRename('/docs/a.md', 'a.md', { taken: () => false, isFile: () => true, rename }).ok
+      applyFileRename('/docs/a.md', 'a.md', { taken: () => false, exists: () => true, rename }).ok
     ).toBe(true);
-    expect(applyFileRename('/docs/a.md', 'b.md', { taken: () => true, isFile: () => true, rename })).toEqual({
+    expect(applyFileRename('/docs/a.md', 'b.md', { taken: () => true, exists: () => true, rename })).toEqual({
       ok: false,
       error: '已有同名文件',
     });
-    expect(applyFileRename('/docs/a.md', 'b.md', { taken: () => false, isFile: () => false, rename })).toEqual({
+    expect(applyFileRename('/docs/a.md', 'b.md', { taken: () => false, exists: () => false, rename })).toEqual({
       ok: false,
       error: '找不到原文件',
     });
     expect(rename).not.toHaveBeenCalled();
   });
 
+  it('文件夹也能改名（存在性检查不要求是文件）', () => {
+    const rename = vi.fn();
+    const result = applyFileRename('/docs', 'docs2', {
+      taken: () => false,
+      exists: () => true,
+      rename,
+    });
+    expect(result).toEqual({ ok: true, from: '/docs', to: '/docs2', unchanged: false });
+    expect(rename).toHaveBeenCalledWith('/docs', '/docs2');
+  });
+
   it('磁盘改名失败时把错误原文交回去', () => {
     const result = applyFileRename('/docs/a.md', 'b.md', {
       taken: () => false,
-      isFile: () => true,
+      exists: () => true,
       rename: () => {
         throw new Error('系统不允许读取「文稿」。');
       },

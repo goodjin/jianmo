@@ -11,6 +11,8 @@ import {
   previewKindFromName,
   structuredKindFromName,
   userLaunchArgs,
+  htmlKindFromName,
+  openDocumentFilters,
 } from './documentKind';
 
 describe('structuredKindFromName', () => {
@@ -64,7 +66,38 @@ describe('previewKindFromName', () => {
     expect(previewKindFromName('rows.ndjson')).toBe('jsonl');
     expect(previewKindFromName('id_ed25519.pub')).toBe('plain');
     expect(previewKindFromName('readme.txt')).toBe('plain');
-    expect(previewKindFromName('page.html')).toBe('plain');
+    expect(previewKindFromName('page.html')).toBe('html');
+    expect(previewKindFromName('page.HTM')).toBe('html');
+    expect(previewKindFromName('dir/page.xhtml')).toBe('html');
+    expect(previewKindFromName('notes.md.html')).toBe('html');
+    expect(previewKindFromName('page.html.md')).toBe('markdown');
+    expect(previewKindFromName('style.css')).toBe('plain');
+    expect(previewKindFromName('app.js')).toBe('plain');
+    expect(htmlKindFromName('page.html')).toBe('html');
+    expect(htmlKindFromName('report.json')).toBeNull();
+  });
+
+  it('HTML 文件名仍能被打开，且已在系统「打开方式」名单里', () => {
+    for (const name of ['page.html', 'PAGE.HTM', 'page.xhtml']) {
+      expect(isOpenableDocumentName(name)).toBe(true);
+    }
+    const altGroup = OS_FILE_ASSOCIATIONS.find((g) => g.rank === 'Alternate');
+    expect(altGroup?.ext).toContain('html');
+    expect(altGroup?.ext).toContain('htm');
+    expect(altGroup?.ext).toContain('xhtml');
+    const filters = openDocumentFilters();
+    expect(filters.some((f) => f.extensions.includes('html'))).toBe(true);
+  });
+
+  it('CSV / TSV 走表格，大小写不敏感，路径也认，仍不算结构化 JSON', () => {
+    expect(previewKindFromName('data.csv')).toBe('csv');
+    expect(previewKindFromName('DATA.CSV')).toBe('csv');
+    expect(previewKindFromName('/docs/rows.tsv')).toBe('tsv');
+    expect(previewKindFromName('C:\\tmp\\a.TSV')).toBe('tsv');
+    expect(previewKindFromName('data.csv.json')).toBe('json');
+    expect(structuredKindFromName('data.csv')).toBeNull();
+    expect(isOpenableDocumentName('data.csv')).toBe(true);
+    expect(isOpenableDocumentName('rows.tsv')).toBe(true);
   });
 });
 

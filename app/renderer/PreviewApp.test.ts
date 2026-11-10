@@ -558,6 +558,9 @@ describe('PreviewApp 顶栏与大纲', () => {
     expect(copyRule).toMatch(/position:\s*absolute/);
     expect(copyRule).toMatch(/top:\s*12px/);
     expect(copyRule).toMatch(/right:\s*12px/);
+    expect(copyRule).toMatch(/opacity:\s*0\.5/);
+    expect(previewAppSource).toMatch(/\.doc-copy:hover[^{]*\{[^}]*opacity:\s*1/);
+    expect(previewAppSource).toMatch(/is-copied[^{]*\{[^}]*opacity:\s*1/);
     const menuRule = previewAppSource.match(/\.actions-menu\s*\{[^}]+\}/)?.[0] ?? '';
     expect(menuRule).toMatch(/top:\s*calc\(100% \+ 4px\)/);
     expect(menuRule).toMatch(/right:\s*0/);
@@ -569,6 +572,9 @@ describe('PreviewApp 顶栏与大纲', () => {
     expect(menuRule).toMatch(/box-shadow:/);
     const openRule = previewAppSource.match(/\.actions-split:has\(\.actions-menu\) \.tab-actions\s*\{[^}]+\}/)?.[0] ?? '';
     expect(openRule).toMatch(/background:\s*var\(--markly-surfaceHover/);
+    const tabBarRule = previewAppSource.match(/\.markly-app > \.tab-bar\s*\{[^}]+\}/)?.[0] ?? '';
+    expect(tabBarRule).toMatch(/overflow-x:\s*clip/);
+    expect(tabBarRule).toMatch(/overflow-y:\s*visible/);
     expect(button.title).toBe('');
     expect(button.getAttribute('aria-label')).toBe('菜单');
 

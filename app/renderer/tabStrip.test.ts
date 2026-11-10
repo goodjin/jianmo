@@ -22,6 +22,15 @@ describe('tabScrollEdges', () => {
   it('滚到头时只出左边', () => {
     expect(tabScrollEdges(600, 200, 800)).toEqual({ left: true, right: false });
   });
+
+  it('标签本身放得下、只有加号溢出几个像素时两边都不出现', () => {
+    expect(tabScrollEdges(0, 516, 518, 486)).toEqual({ left: false, right: false });
+    expect(tabScrollEdges(2, 516, 518, 486)).toEqual({ left: false, right: false });
+  });
+
+  it('标签真的挤不下时左边照常出现', () => {
+    expect(tabScrollEdges(120, 400, 900, 800)).toEqual({ left: true, right: true });
+  });
 });
 
 describe('标签宽度', () => {

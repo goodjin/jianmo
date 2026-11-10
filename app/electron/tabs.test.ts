@@ -23,6 +23,8 @@ import {
   tabDisplayTitle,
   closeTabsForPath,
   renameFileInTabs,
+  renameSubtreeInTabs,
+  closeTabsUnderPath,
   revertTabContent,
   leastRecentlyViewedId,
   noteTabViewed,
@@ -500,6 +502,45 @@ describe('closeTabsForPath', () => {
     const s = threeFiles();
     expect(closeTabsForPath(s, '/docs/missing.md', 'blank')).toBe(s);
     expect(closeTabsForPath(s, '  ', 'blank')).toBe(s);
+  });
+});
+
+describe('renameSubtreeInTabs', () => {
+  it('文件夹改名后，目录下所有标签路径跟着换前缀', () => {
+    const state = openFileTab(
+      openFileTab(threeFiles(), 'doc', '/docs/notes/b.md', '# B'),
+      'doc',
+      '/docs/a.md',
+      '# A2'
+    );
+    const next = renameSubtreeInTabs(state, '/docs', '/docs2');
+    expect(next.tabs.map((t) => t.filePath)).toContain('/docs2/notes/b.md');
+    expect(next.tabs.map((t) => t.filePath)).toContain('/docs2/a.md');
+    expect(next.tabs.map((t) => t.filePath)).toContain('/docs2/c.md');
+    expect(next.tabs.map((t) => t.content)).toContain('# B');
+  });
+
+  it('旁边同前缀的目录不受影响', () => {
+    const state = openFileTab(threeFiles(), 'doc', '/docs-other/x.md', '# X');
+    const next = renameSubtreeInTabs(state, '/docs', '/docs2');
+    expect(next.tabs.map((t) => t.filePath)).toContain('/docs-other/x.md');
+  });
+});
+
+describe('closeTabsUnderPath', () => {
+  it('删掉文件夹后，目录里所有打开的文件标签都关掉', () => {
+    const state = openFileTab(threeFiles(), 'doc', '/docs/notes/b.md', '# B');
+    const next = closeTabsUnderPath(state, '/docs', 'blank');
+    expect(next.tabs.map((t) => t.filePath)).not.toContain('/docs/a.md');
+    expect(next.tabs.map((t) => t.filePath)).not.toContain('/docs/notes/b.md');
+    expect(next.tabs.map((t) => t.filePath)).not.toContain('/docs/c.md');
+    expect(next.tabs.length).toBeGreaterThan(0);
+  });
+
+  it('旁边的目录里打开的标签留着', () => {
+    const state = openFileTab(threeFiles(), 'doc', '/docs-other/x.md', '# X');
+    const next = closeTabsUnderPath(state, '/docs', 'blank');
+    expect(next.tabs.map((t) => t.filePath)).toContain('/docs-other/x.md');
   });
 });
 

@@ -331,4 +331,34 @@ describe('预览 HTML 的主题与字体', () => {
     expect(plain).toMatch(/<body[^>]*class="markly-scroll"/);
     expect(plain).not.toMatch(/<body[^>]*markly-wrap/);
   });
+
+  it('当前文件是 CSV 时预览画表格，而不是纯文本或 Markdown', async () => {
+    const { bridge, sent } = makeBridge({
+      getCurrentContent: () => 'name,age\nAlice,30\n',
+      getCurrentFilePath: () => '/tmp/data.csv',
+    });
+    await bridge.handleMessage({ type: 'REQUEST_PREVIEW_HTML', payload: {} } as never);
+    const html = String((sent.find((m) => m.type === 'PREVIEW_HTML')?.payload as { html: string }).html);
+    expect(html).toContain('csv-scroll');
+    expect(html).toContain('<thead');
+    expect(html).toContain('Alice');
+    expect(html).not.toContain('class="plain-text"');
+    expect(html).not.toContain('<h1');
+  });
+
+  it('当前文件是 HTML 时按网页渲染，脚本不执行，且套上预览主题', async () => {
+    const { bridge, sent } = makeBridge({
+      getCurrentContent: () => '<!DOCTYPE html><html><head><title>T</title></head><body><h1>标题</h1><p>正文</p><script>evil()</script></body></html>',
+      getCurrentFilePath: () => '/tmp/page.html',
+    });
+    await bridge.handleMessage({ type: 'REQUEST_PREVIEW_HTML', payload: {} } as never);
+    const html = String((sent.find((m) => m.type === 'PREVIEW_HTML')?.payload as { html: string }).html);
+    expect(html).toContain('<h1');
+    expect(html).toContain('标题');
+    expect(html).not.toContain('evil()');
+    expect(html).not.toContain('<script>evil');
+    expect(html).not.toContain('class="plain-text"');
+    expect(html).toContain('markly-preview-theme');
+    expect(html).toContain('max-width: none;');
+  });
 });

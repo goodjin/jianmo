@@ -5,8 +5,10 @@ import type Store from 'electron-store';
 import type { ExtensionConfig, ExtensionMessage, WebViewMessage } from '../../src/types';
 import { buildExportHtmlString } from '../../src/core/export/htmlExport';
 import { previewKindFromName } from './documentKind';
+import { buildCsvPreviewHtml } from './csvView';
 import { buildStructuredPreviewHtml } from './jsonView';
 import { buildPlainPreviewHtml } from './plainView';
+import { buildHtmlPreviewHtml } from './htmlView';
 import { inlineLocalPreviewImages } from './previewImages';
 import { applyPreviewTheme } from './previewTheme';
 import { previewFontOptions } from './readingFontFace';
@@ -76,6 +78,20 @@ export function createHostBridge(opts: HostBridgeOptions) {
           const kind = previewKindFromName(opts.getCurrentFilePath?.() ?? '');
           if (kind === 'json' || kind === 'jsonl') {
             const html = applyPreviewTheme(buildStructuredPreviewHtml(content, kind), palette, font);
+            opts.sendToRenderer({ type: 'PREVIEW_HTML', payload: { html } });
+            break;
+          }
+          if (kind === 'csv' || kind === 'tsv') {
+            const html = applyPreviewTheme(buildCsvPreviewHtml(content, kind), palette, font);
+            opts.sendToRenderer({ type: 'PREVIEW_HTML', payload: { html } });
+            break;
+          }
+          if (kind === 'html') {
+            const docDir = opts.getCurrentDocDir();
+            let html = applyPreviewTheme(buildHtmlPreviewHtml(content), palette, font);
+            if (docDir && fs.existsSync(docDir)) {
+              html = inlineLocalPreviewImages(html, docDir);
+            }
             opts.sendToRenderer({ type: 'PREVIEW_HTML', payload: { html } });
             break;
           }

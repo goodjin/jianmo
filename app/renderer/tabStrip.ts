@@ -11,8 +11,16 @@ export interface TabScrollEdges {
   right: boolean;
 }
 
-export function tabScrollEdges(scrollLeft: number, clientWidth: number, scrollWidth: number): TabScrollEdges {
+export function tabScrollEdges(
+  scrollLeft: number,
+  clientWidth: number,
+  scrollWidth: number,
+  tabsWidth = scrollWidth
+): TabScrollEdges {
   if (!(clientWidth > 0) || !(scrollWidth > clientWidth + 1)) return { left: false, right: false };
+  // 标签本身放得下、只是末尾的加号差几个像素时，没东西可翻，两边都不出现。
+  const tabsFit = tabsWidth <= clientWidth + 1;
+  if (tabsFit) return { left: false, right: false };
   return {
     left: scrollLeft > 1,
     right: scrollLeft + clientWidth < scrollWidth - 1,

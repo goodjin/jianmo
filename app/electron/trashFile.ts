@@ -1,7 +1,8 @@
 /**
- * 把文件移到废纸篓之前的判断，以及主进程结果的形状。
- * 真正移走文件由系统废纸篓完成，这里不碰磁盘。
+ * 把文件或文件夹移到废纸篓之前的判断，以及主进程结果的形状。
+ * 真正移走由系统废纸篓完成，这里不碰磁盘。
  */
+import { parentDir } from './fileTreeModel';
 
 export interface TrashOk {
   ok: true;
@@ -17,14 +18,18 @@ export interface TrashErr {
 
 export type TrashResult = TrashOk | TrashErr;
 
-/** 只接受还在磁盘上的文件。文件夹和已经不在的路径都不删。 */
-export function planTrash(filePath: string, isFile: (path: string) => boolean): TrashResult {
+/** 只接受还在磁盘上的项目（文件或文件夹都行）。磁盘根不允许删。 */
+export function planTrash(filePath: string, exists: (path: string) => boolean): TrashResult {
   const target = String(filePath ?? '').trim();
-  if (!target) return { ok: false, path: '', error: '没有要删除的文件' };
+  if (!target) return { ok: false, path: '', error: '没有要删除的项目' };
+  const parent = parentDir(target);
+  if (!parent || parent === target) {
+    return { ok: false, path: target, error: '不能删除磁盘根目录' };
+  }
   try {
-    if (!isFile(target)) return { ok: false, path: target, error: '文件已经不在了' };
+    if (!exists(target)) return { ok: false, path: target, error: '项目已经不在了' };
   } catch {
-    return { ok: false, path: target, error: '文件已经不在了' };
+    return { ok: false, path: target, error: '项目已经不在了' };
   }
   return { ok: true, path: target, error: '' };
 }

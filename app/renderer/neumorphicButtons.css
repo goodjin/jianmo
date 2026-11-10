@@ -107,6 +107,18 @@ html[data-theme='dark'] .markly-app {
     0 0 0 1px var(--markly-primary, #0969da);
 }
 
+/* 开关型按钮（.*）：开着的时候整颗填成主色，不能只靠描边，一眼能看出当前是否显示隐藏文件。 */
+.markly-app button.file-hidden.is-on {
+  border-color: var(--markly-primary, #0969da);
+  background: var(--markly-primary, #0969da);
+  color: #fff;
+  box-shadow: var(--neo-pressed);
+}
+.markly-app button.file-hidden.is-on:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--markly-primary, #0969da) 86%, #000);
+  box-shadow: var(--neo-pressed);
+}
+
 .markly-app button.tab-copy.is-copied {
   box-shadow: var(--neo-raised);
 }

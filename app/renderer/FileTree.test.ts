@@ -47,6 +47,8 @@ afterEach(() => {
   mounted?.el.remove();
   mounted = null;
   lastChrome = { canGoUp: false, hasRoot: false };
+  // 菜单是 Teleport 到 body 的，不清理会留给下一个用例
+  document.body.innerHTML = '';
   delete (window as unknown as { electron?: ElectronAppBridge }).electron;
 });
 
@@ -287,7 +289,7 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
     clickMenu('删除');
     await flush();
     expect(trashFile).not.toHaveBeenCalled();
-    expect(document.body.querySelector('.tree-menu-confirm')?.textContent).toBe('要把「b.md」移到废纸篓吗？');
+    expect(document.body.querySelector('.tree-menu-confirm')?.textContent).toBe('要把文件「b.md」移到废纸篓吗？');
 
     clickMenu('取消');
     await flush();
@@ -355,7 +357,7 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
     expect(trashFile).not.toHaveBeenCalled();
   });
 
-  it('点菜单外面或按 Esc 会收起；文件夹右键没有这几个菜单', async () => {
+  it('点菜单外面或按 Esc 会收起；文件夹右键也出现同一组菜单', async () => {
     install({ listFileTree: fakeList() });
     const el = mount({ activePath: '/docs/notes/b.md' });
     await flush();
@@ -364,8 +366,17 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
     const dirEvent = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
     dir.dispatchEvent(dirEvent);
     await flush();
-    expect(dirEvent.defaultPrevented).toBe(false);
-    expect(document.body.querySelector('.tree-menu')).toBeNull();
+    expect(dirEvent.defaultPrevented).toBe(true);
+    expect(document.body.querySelector('.tree-menu')).not.toBeNull();
+    expect(menuItems().map((btn) => btn.textContent)).toEqual([
+      '重命名',
+      '在 Finder 打开',
+      '复制全路径',
+      '复制文件名',
+      '删除',
+    ]);
+    document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    await flush();
 
     openFileMenu(el, '/docs/a.md');
     await flush();
@@ -379,6 +390,82 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await flush();
     expect(document.body.querySelector('.tree-menu')).toBeNull();
+  });
+
+  it('文件夹右键的复制、Finder、重命名、删除都作用在文件夹上', async () => {
+    const copyExactText = vi.fn(async () => true);
+    const revealInFolder = vi.fn(async () => true);
+    const state = { renamed: false, trashed: false, docsGone: false };
+    const listFileTree = vi.fn(async (dir: string) => {
+      if (dir === '/') {
+        if (state.docsGone) return { dir, entries: [{ name: 'other', path: '/other', kind: 'dir' as const }], error: '' };
+        return {
+          dir,
+          entries: [
+            state.renamed
+              ? { name: 'docs2', path: '/docs2', kind: 'dir' as const }
+              : { name: 'docs', path: '/docs', kind: 'dir' as const },
+            { name: 'other', path: '/other', kind: 'dir' as const },
+          ],
+          error: '',
+        };
+      }
+      return { dir, entries: [], error: '' };
+    });
+    const renameFile = vi.fn(async (from: string, name: string) => {
+      state.renamed = from === '/docs';
+      return { ok: true, path: `/${name}`, error: '' };
+    });
+    const trashFile = vi.fn(async (filePath: string) => {
+      state.renamed = false;
+      state.docsGone = filePath === '/docs2';
+      return { ok: true, path: filePath, error: '' };
+    });
+    install({ listFileTree, copyExactText, revealInFolder, renameFile, trashFile });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+
+    openFileMenu(el, '/docs');
+    await flush();
+    menuItems()[3]!.click(); // 复制文件名
+    await flush();
+    expect(copyExactText).toHaveBeenCalledWith('docs');
+
+    openFileMenu(el, '/docs');
+    await flush();
+    menuItems()[2]!.click(); // 复制全路径
+    await flush();
+    expect(copyExactText).toHaveBeenCalledWith('/docs');
+
+    openFileMenu(el, '/docs');
+    await flush();
+    menuItems()[1]!.click(); // 在 Finder 打开
+    await flush();
+    expect(revealInFolder).toHaveBeenCalledWith('/docs');
+
+    openFileMenu(el, '/docs');
+    await flush();
+    menuItems()[0]!.click(); // 重命名
+    await flush();
+    const input = el.querySelector('.tree-rename') as HTMLInputElement;
+    expect(input.value).toBe('docs');
+    input.value = 'docs2';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await flush();
+    expect(renameFile).toHaveBeenCalledWith('/docs', 'docs2');
+    expect(el.querySelector('[data-path="/docs2"]')).not.toBeNull();
+
+    openFileMenu(el, '/docs2');
+    await flush();
+    clickMenu('删除');
+    await flush();
+    expect(document.body.querySelector('.tree-menu-confirm')?.textContent).toContain('文件夹');
+    clickMenu('移到废纸篓');
+    await flush();
+    expect(trashFile).toHaveBeenCalledWith('/docs2');
+    expect(document.body.querySelector('.tree-menu')).toBeNull();
+    expect([...el.querySelectorAll('[data-path]')].map((n) => n.getAttribute('data-path'))).toEqual(['/other']);
   });
 
   it('重命名成功后刷新所在目录，非法名字和重名留在输入框里', async () => {

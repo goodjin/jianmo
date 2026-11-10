@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp, nextTick, type App } from 'vue';
 import TabBar from './TabBar.vue';
+import tabBarSource from './TabBar.vue?raw';
 import type { TabSummary } from './electronBridge';
 
 const TABS: TabSummary[] = [
@@ -78,6 +79,12 @@ describe('TabBar 渲染', () => {
     const el = mount({ tabs: [], activeId: '' });
     expect(el.querySelectorAll('.tab')).toHaveLength(0);
     expect(el.querySelector('.tab-new')).not.toBeNull();
+  });
+
+  it('标签栏只横向裁剪，纵向留给右侧菜单', () => {
+    const rule = tabBarSource.match(/\.tab-bar\s*\{[^}]+\}/)?.[0] ?? '';
+    expect(rule).toMatch(/overflow-x:\s*clip/);
+    expect(rule).toMatch(/overflow-y:\s*visible/);
   });
 });
 
@@ -167,5 +174,67 @@ describe('TabBar 交互', () => {
     await nextTick();
     expect(el.querySelector('.tab-scroll-left')).not.toBeNull();
     expect(el.querySelector('.tab-scroll-right')).not.toBeNull();
+  });
+
+  it('标签本身放得下时不出现左右箭头，只有加号被挤出', async () => {
+    const el = mount({});
+    const strip = el.querySelector('.tab-strip') as HTMLElement;
+    const tabs = [...el.querySelectorAll('.tab')] as HTMLElement[];
+    Object.defineProperty(strip, 'clientWidth', { configurable: true, get: () => 300 });
+    Object.defineProperty(strip, 'scrollWidth', { configurable: true, get: () => 302 });
+    let left = 0;
+    Object.defineProperty(strip, 'scrollLeft', {
+      configurable: true,
+      get: () => left,
+      set: (value: number) => {
+        left = value;
+      },
+    });
+    Object.defineProperty(tabs[0]!, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ left: 100, right: 200 }),
+    });
+    Object.defineProperty(tabs[tabs.length - 1]!, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ left: 0, right: 280 }),
+    });
+    strip.dispatchEvent(new Event('scroll'));
+    await nextTick();
+    expect(el.querySelector('.tab-scroll-left')).toBeNull();
+    expect(el.querySelector('.tab-scroll-right')).toBeNull();
+  });
+
+  it('标签真的挤不下时按滚动位置出箭头', async () => {
+    const el = mount({});
+    const strip = el.querySelector('.tab-strip') as HTMLElement;
+    const tabs = [...el.querySelectorAll('.tab')] as HTMLElement[];
+    Object.defineProperty(strip, 'clientWidth', { configurable: true, get: () => 300 });
+    Object.defineProperty(strip, 'scrollWidth', { configurable: true, get: () => 502 });
+    let left = 0;
+    Object.defineProperty(strip, 'scrollLeft', {
+      configurable: true,
+      get: () => left,
+      set: (value: number) => {
+        left = value;
+      },
+    });
+    Object.defineProperty(tabs[0]!, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ left: 100, right: 200 }),
+    });
+    Object.defineProperty(tabs[tabs.length - 1]!, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ left: 0, right: 500 }),
+    });
+    strip.dispatchEvent(new Event('scroll'));
+    await nextTick();
+    expect(el.querySelector('.tab-scroll-left')).toBeNull();
+    expect(el.querySelector('.tab-scroll-right')).not.toBeNull();
+
+    left = 202;
+    strip.dispatchEvent(new Event('scroll'));
+    await nextTick();
+    expect(el.querySelector('.tab-scroll-left')).not.toBeNull();
+    expect(el.querySelector('.tab-scroll-right')).toBeNull();
   });
 });

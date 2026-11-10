@@ -21,9 +21,10 @@ export interface RenamePlanErr {
 export type RenamePlan = RenamePlanOk | RenamePlanErr;
 
 export interface RenameApplyDeps {
-  /** 目标路径已经有别的文件时返回 true。同一个文件只是大小写不同时应返回 false。 */
+  /** 目标路径已经有别的项目时返回 true。同一个项目只是大小写不同时应返回 false。 */
   taken: (dest: string) => boolean;
-  isFile: (path: string) => boolean;
+  /** 原路径还在磁盘上（文件或文件夹都行）。 */
+  exists: (path: string) => boolean;
   rename: (from: string, to: string) => void;
 }
 
@@ -60,7 +61,7 @@ export function destinationTaken(
   }
 }
 
-/** 只检查名字。同名视为不改；斜杠、空名、`.` / `..` 拒绝。 */
+/** 只检查名字。同名视为不改；斜杠、空名、`.` / `..`、磁盘根都拒绝。 */
 export function planRename(fromPath: string, nextName: string, taken: (dest: string) => boolean): RenamePlan {
   const from = String(fromPath ?? '').trim();
   const name = String(nextName ?? '').trim();
@@ -70,6 +71,8 @@ export function planRename(fromPath: string, nextName: string, taken: (dest: str
 
   const parent = parentDir(from);
   if (!parent) return { ok: false, error: '找不到所在文件夹' };
+  // 文件系统根（`/`、`C:\`）没有父目录，不能改名。
+  if (parent === from) return { ok: false, error: '不能重命名磁盘根目录' };
 
   const current = displayNameFromPath(from).fileName;
   const to = joinParent(parent, name, pathSep(from));
@@ -82,13 +85,13 @@ export function planRename(fromPath: string, nextName: string, taken: (dest: str
 export function applyFileRename(fromPath: string, nextName: string, deps: RenameApplyDeps): RenamePlan {
   const plan = planRename(fromPath, nextName, deps.taken);
   if (!plan.ok || plan.unchanged) return plan;
-  let file = false;
+  let present = false;
   try {
-    file = deps.isFile(plan.from);
+    present = deps.exists(plan.from);
   } catch {
-    file = false;
+    present = false;
   }
-  if (!file) return { ok: false, error: '找不到原文件' };
+  if (!present) return { ok: false, error: '找不到原文件' };
   try {
     deps.rename(plan.from, plan.to);
   } catch (error) {
