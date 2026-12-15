@@ -3,10 +3,12 @@
     class="tree-node"
     role="treeitem"
     :aria-expanded="entry.kind === 'dir' ? String(open) : undefined"
+    :aria-selected="String(selected)"
   >
     <template v-if="renaming">
     <div
       class="tree-row renaming"
+      :class="{ selected }"
       :style="{ paddingLeft: 8 + depth * 14 + 'px' }"
       :data-path="entry.path"
     >
@@ -91,6 +93,7 @@ const props = defineProps<{ entry: FileTreeEntry; depth: number; showHidden?: bo
 const ctx = inject(FileTreeKey);
 
 const activePath = computed(() => ctx?.activePath.value ?? '');
+const selected = computed(() => !!ctx && ctx.selectedPath.value === props.entry.path);
 const open = computed(() => ctx?.expanded[props.entry.path] === true);
 const children = computed(() => ctx?.cache[props.entry.path] ?? []);
 const busy = computed(() => ctx?.loading[props.entry.path] === true && ctx?.cache[props.entry.path] === undefined);
@@ -105,6 +108,7 @@ const renameError = computed(() => (renaming.value ? ctx?.renameError.value ?? '
 const dotHidden = computed(() => props.showHidden === true && props.entry.name.startsWith('.'));
 const rowClass = computed(() => ({
   current: props.entry.kind === 'file' && props.entry.path === activePath.value,
+  selected: selected.value,
   dir: props.entry.kind === 'dir',
   'dot-hidden': dotHidden.value,
 }));
@@ -130,6 +134,7 @@ function onCancelCreate(): void {
 
 function onClick(): void {
   if (!ctx) return;
+  ctx.selectPath(props.entry.path);
   if (props.entry.kind === 'dir') ctx.toggleDir(props.entry.path);
   else ctx.openFile(props.entry.path);
 }
@@ -221,6 +226,15 @@ function onCancelRename(): void {
 .tree-row.current {
   background: color-mix(in srgb, var(--markly-primary, #0969da) 16%, transparent);
   font-weight: 600;
+}
+/* 右键/点击选中的对象：与 current 同色系，另加一圈细描边，和活动文件的粗体区分开。 */
+.tree-row.selected {
+  background: color-mix(in srgb, var(--markly-primary, #0969da) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--markly-primary, #0969da) 55%, transparent);
+}
+/* 活动文件同时被选中：底色再深一档，保留粗体与描边，两种状态同时可辨。 */
+.tree-row.current.selected {
+  background: color-mix(in srgb, var(--markly-primary, #0969da) 26%, transparent);
 }
 .tree-row.dir { font-weight: 600; }
 .tree-row.dir.current { font-weight: 600; }

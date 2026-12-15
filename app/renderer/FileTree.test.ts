@@ -1259,6 +1259,256 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
     expect(el.querySelector('.tree-create-input')).toBeNull();
   });
 
+  function rowOf(el: HTMLElement, path: string): HTMLElement {
+    return el.querySelector(`.tree-row[data-path="${path}"]`) as HTMLElement;
+  }
+
+  function selectedPaths(el: HTMLElement): string[] {
+    return [...el.querySelectorAll('.tree-row.selected')].map((n) => n.getAttribute('data-path') ?? '');
+  }
+
+  function ariaSelected(el: HTMLElement, path: string): string | null {
+    return rowOf(el, path).closest('li')!.getAttribute('aria-selected');
+  }
+
+  it('右键文件后该行选中并同步 aria-selected，其它行不选中；菜单打开、关闭、执行菜单项后选中都保留', async () => {
+    const copyExactText = vi.fn(async () => true);
+    install({ listFileTree: fakeList(), copyExactText });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+
+    openFileMenu(el, '/docs/a.md');
+    await flush();
+    // 被右键的文件获得 selected 与 aria-selected=true；当前活动文件与其它行都不是选中态
+    expect(rowOf(el, '/docs/a.md').classList.contains('selected')).toBe(true);
+    expect(ariaSelected(el, '/docs/a.md')).toBe('true');
+    expect(selectedPaths(el)).toEqual(['/docs/a.md']);
+    expect(rowOf(el, '/docs/notes/b.md').classList.contains('selected')).toBe(false);
+    expect(ariaSelected(el, '/docs/notes/b.md')).toBe('false');
+    expect(ariaSelected(el, '/docs')).toBe('false');
+
+    // 菜单开着时选中仍在
+    expect(document.body.querySelector('.tree-menu')).not.toBeNull();
+    expect(rowOf(el, '/docs/a.md').classList.contains('selected')).toBe(true);
+
+    // 点空白关闭菜单：菜单消失，选中保留
+    document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    await flush();
+    expect(document.body.querySelector('.tree-menu')).toBeNull();
+    expect(rowOf(el, '/docs/a.md').classList.contains('selected')).toBe(true);
+
+    // 再右键并从菜单执行一项（复制路径）：菜单关闭后选中仍保留
+    openFileMenu(el, '/docs/a.md');
+    await flush();
+    menuItems()[1]!.click();
+    await flush();
+    expect(copyExactText).toHaveBeenCalledWith('/docs/a.md');
+    expect(document.body.querySelector('.tree-menu')).toBeNull();
+    expect(rowOf(el, '/docs/a.md').classList.contains('selected')).toBe(true);
+    expect(ariaSelected(el, '/docs/a.md')).toBe('true');
+  });
+
+  it('右键文件夹后文件夹行选中、aria-selected 同步，子项不选中；菜单关闭后保留', async () => {
+    install({ listFileTree: fakeList() });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+
+    openFileMenu(el, '/docs');
+    await flush();
+    expect(rowOf(el, '/docs').classList.contains('selected')).toBe(true);
+    expect(ariaSelected(el, '/docs')).toBe('true');
+    expect(selectedPaths(el)).toEqual(['/docs']);
+    expect(ariaSelected(el, '/docs/a.md')).toBe('false');
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await flush();
+    expect(document.body.querySelector('.tree-menu')).toBeNull();
+    expect(selectedPaths(el)).toEqual(['/docs']);
+  });
+
+  it('点击其它行切换选中（右键选中的行取消选中），点击文件夹行也会选中并展开', async () => {
+    const openPath = vi.fn(async () => '/docs/a.md');
+    install({ listFileTree: fakeList(), openPath });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+
+    openFileMenu(el, '/docs/a.md');
+    await flush();
+    document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    await flush();
+    expect(selectedPaths(el)).toEqual(['/docs/a.md']);
+
+    // 点另一行文件：选中从旧行切到新行
+    rowOf(el, '/docs/notes/b.md').click();
+    await flush();
+    expect(selectedPaths(el)).toEqual(['/docs/notes/b.md']);
+    expect(ariaSelected(el, '/docs/a.md')).toBe('false');
+    expect(ariaSelected(el, '/docs/notes/b.md')).toBe('true');
+    expect(openPath).toHaveBeenCalledWith('/docs/notes/b.md');
+
+    // 点文件夹行：切换选中到文件夹（并展开该文件夹）
+    el.querySelector('[data-path="/other"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await flush();
+    expect(selectedPaths(el)).toEqual(['/other']);
+    expect(rowOf(el, '/docs/notes/b.md').classList.contains('selected')).toBe(false);
+    expect(rowOf(el, '/other/c.md')).not.toBeNull();
+    expect(rowOf(el, '/other/c.md').classList.contains('selected')).toBe(false);
+  });
+
+  it('点击树内空白处清除选中，aria-selected 回到 false；点击行不会误清除', async () => {
+    install({ listFileTree: fakeList() });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+
+    openFileMenu(el, '/docs/a.md');
+    await flush();
+    document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    await flush();
+    expect(selectedPaths(el)).toEqual(['/docs/a.md']);
+
+    // 点树内容器自身（空白区域）
+    (el.querySelector('.tree-scroll') as HTMLElement).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await flush();
+    expect(selectedPaths(el)).toEqual([]);
+    expect(ariaSelected(el, '/docs/a.md')).toBe('false');
+
+    // 再选中后点行本身不会把选中清掉
+    openFileMenu(el, '/docs/a.md');
+    await flush();
+    document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    await flush();
+    rowOf(el, '/docs/a.md').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await flush();
+    expect(selectedPaths(el)).toEqual(['/docs/a.md']);
+  });
+
+  it('切换根目录清除选中（含 aria-selected）', async () => {
+    let pushRoot: (root: string) => void = () => {};
+    install({
+      listFileTree: fakeList(),
+      onFileTreeRoot: (handler) => {
+        pushRoot = handler;
+        return () => {};
+      },
+    });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+    openFileMenu(el, '/docs/a.md');
+    await flush();
+    document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    await flush();
+    expect(selectedPaths(el)).toEqual(['/docs/a.md']);
+
+    pushRoot('/other');
+    await flush();
+    expect(el.querySelector('.file-root')!.textContent).toBe('other');
+    expect(selectedPaths(el)).toEqual([]);
+    const otherRow = rowOf(el, '/other/c.md');
+    expect(otherRow.classList.contains('selected')).toBe(false);
+    expect(otherRow.closest('li')!.getAttribute('aria-selected')).toBe('false');
+  });
+
+  it('删除成功后清除被删对象的选中，其它行 aria-selected 保持 false', async () => {
+    let trashed = false;
+    const listFileTree = vi.fn(async (dir: string) => {
+      if (trashed && dir === '/docs') {
+        return {
+          dir,
+          entries: [{ name: 'notes', path: '/docs/notes', kind: 'dir' as const }],
+          error: '',
+        };
+      }
+      return TREE[dir] ?? { dir, entries: [], error: '' };
+    });
+    const trashFile = vi.fn(async (filePath: string) => {
+      trashed = true;
+      return { ok: true, path: filePath, error: '' };
+    });
+    install({ listFileTree, trashFile });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+
+    openFileMenu(el, '/docs/a.md');
+    await flush();
+    expect(selectedPaths(el)).toEqual(['/docs/a.md']);
+    clickMenu('删除文件');
+    await flush();
+    trashActions().find((btn) => btn.textContent === '移到废纸篓')!.click();
+    await flush();
+
+    expect(trashFile).toHaveBeenCalledWith('/docs/a.md');
+    expect(el.querySelector('[data-path="/docs/a.md"]')).toBeNull();
+    expect(selectedPaths(el)).toEqual([]);
+    expect(ariaSelected(el, '/docs/notes')).toBe('false');
+  });
+
+  it('重命名成功后选中跟随新路径，旧路径不再选中', async () => {
+    let renamed = false;
+    const listFileTree = vi.fn(async (dir: string) => {
+      if (renamed && dir === '/docs/notes') {
+        return {
+          dir,
+          entries: [{ name: 'c.md', path: '/docs/notes/c.md', kind: 'file' as const }],
+          error: '',
+        };
+      }
+      return TREE[dir] ?? { dir, entries: [], error: '' };
+    });
+    const renameFile = vi.fn(async () => {
+      renamed = true;
+      return { ok: true, path: '/docs/notes/c.md', error: '' };
+    });
+    install({ listFileTree, renameFile });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+
+    openFileMenu(el, '/docs/notes/b.md');
+    await flush();
+    expect(selectedPaths(el)).toEqual(['/docs/notes/b.md']);
+    clickMenu('重命名文件');
+    await flush();
+    const input = el.querySelector('.tree-rename') as HTMLInputElement;
+    input.value = 'c.md';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await flush();
+
+    expect(renameFile).toHaveBeenCalledWith('/docs/notes/b.md', 'c.md');
+    expect(el.querySelector('[data-path="/docs/notes/b.md"]')).toBeNull();
+    expect(selectedPaths(el)).toEqual(['/docs/notes/c.md']);
+    expect(ariaSelected(el, '/docs/notes/c.md')).toBe('true');
+    expect(ariaSelected(el, '/docs/notes')).toBe('false');
+  });
+
+  it('活动文件 current 与右键选中同时存在时仍可区分，清除选中后 current 不丢', async () => {
+    install({ listFileTree: fakeList() });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+
+    // 活动文件 b.md 本来是 current；右键另一个文件 a.md：b.md 仍是 current 且不带 selected
+    expect(rowOf(el, '/docs/notes/b.md').classList.contains('current')).toBe(true);
+    openFileMenu(el, '/docs/a.md');
+    await flush();
+    expect(rowOf(el, '/docs/notes/b.md').classList.contains('current')).toBe(true);
+    expect(rowOf(el, '/docs/notes/b.md').classList.contains('selected')).toBe(false);
+    expect(rowOf(el, '/docs/a.md').classList.contains('selected')).toBe(true);
+    expect(rowOf(el, '/docs/a.md').classList.contains('current')).toBe(false);
+
+    // 右键活动文件本身：同时具备 current 与 selected 两个类
+    openFileMenu(el, '/docs/notes/b.md');
+    await flush();
+    expect(rowOf(el, '/docs/notes/b.md').classList.contains('current')).toBe(true);
+    expect(rowOf(el, '/docs/notes/b.md').classList.contains('selected')).toBe(true);
+    expect(rowOf(el, '/docs/a.md').classList.contains('selected')).toBe(false);
+
+    // 点空白清掉 selected 后，current 仍保留
+    (el.querySelector('.tree-scroll') as HTMLElement).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await flush();
+    expect(rowOf(el, '/docs/notes/b.md').classList.contains('selected')).toBe(false);
+    expect(rowOf(el, '/docs/notes/b.md').classList.contains('current')).toBe(true);
+    expect(ariaSelected(el, '/docs/notes/b.md')).toBe('false');
+  });
+
   it('点开头的隐藏项渲染 .dot-hidden，普通项不带，关掉显示隐藏项后不再出现', async () => {
     const listFileTree = vi.fn(async (dir: string, showHidden?: boolean) => {
       if (dir === '/' && showHidden) {
