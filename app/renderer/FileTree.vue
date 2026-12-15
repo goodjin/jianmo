@@ -1,5 +1,5 @@
 <template>
-  <aside class="file-tree" :class="{ collapsed }">
+  <aside class="file-tree" :class="{ collapsed }" @click="onTreeBlankClick">
     <template v-if="!collapsed">
       <div v-if="root" class="file-root" :title="root">{{ rootName }}</div>
       <div v-if="rootBusy" class="file-empty">加载中…</div>
@@ -125,6 +125,8 @@ const emit = defineEmits<{
 }>();
 
 const root = ref('');
+/** 右键或点击选中的文件/文件夹路径；空串表示没有选中。 */
+const selectedPath = ref('');
 const expanded = reactive<Record<string, boolean>>({});
 const cache = reactive<Record<string, FileTreeEntry[] | undefined>>({});
 const loading = reactive<Record<string, boolean>>({});
@@ -181,6 +183,7 @@ const infoError = ref('');
 let infoSeq = 0;
 
 function clearTree(): void {
+  selectedPath.value = '';
   for (const key of Object.keys(expanded)) delete expanded[key];
   for (const key of Object.keys(cache)) delete cache[key];
   for (const key of Object.keys(loading)) delete loading[key];
@@ -344,8 +347,13 @@ function placeMenu(x: number, y: number, height: number): { x: number; y: number
   };
 }
 
+function selectPath(path: string): void {
+  selectedPath.value = path;
+}
+
 function openFileMenu(entry: FileTreeEntry, x: number, y: number): void {
   cancelRename();
+  selectedPath.value = entry.path;
   const placed = placeMenu(x, y, 188);
   menu.value = {
     path: entry.path,
@@ -402,6 +410,9 @@ async function confirmTrash(): Promise<void> {
     return;
   }
   closeTrashDialog();
+  if (selectedPath.value && isPathUnderRoot(current.path, selectedPath.value)) {
+    selectedPath.value = '';
+  }
   forgetPath(current.path);
   const parent = parentDir(current.path);
   if (parent) await fetchDir(parent);
@@ -459,6 +470,10 @@ async function commitRename(): Promise<void> {
     }
     renamingPath.value = '';
     renameError.value = '';
+    const nextPath = result.path || plan.to;
+    if (selectedPath.value && isPathUnderRoot(from, selectedPath.value)) {
+      selectedPath.value = nextPath + selectedPath.value.slice(from.length);
+    }
     forgetPath(from);
     const parent = parentDir(from);
     if (parent) await fetchDir(parent);
@@ -657,6 +672,12 @@ async function commitCreate(): Promise<void> {
   }
 }
 
+function onTreeBlankClick(ev: MouseEvent): void {
+  const target = ev.target;
+  if (target instanceof Element && target.closest('.tree-row, .tree-create-row, input, button')) return;
+  selectedPath.value = '';
+}
+
 function onDocPointerDown(ev: MouseEvent): void {
   // 只收起右键菜单浮层；删除确认框自己管点遮罩取消（它的 mousedown.self 会处理）。
   const target = ev.target;
@@ -700,6 +721,8 @@ function onDocKeyDown(ev: KeyboardEvent): void {
 
 const ctx: FileTreeContext = {
   activePath: toRef(props, 'activePath'),
+  selectedPath,
+  selectPath,
   expanded,
   cache,
   loading,

@@ -4,6 +4,9 @@ import type { FileTreeEntry } from '../electron/fileTreeModel';
 /** 递归节点共用的树状态。展开表和缓存都是响应式对象，子节点直接改。 */
 export interface FileTreeContext {
   activePath: Ref<string>;
+  /** 当前选中的文件/文件夹路径（右键或单击行设置，空串表示没有选中）。 */
+  selectedPath: Ref<string>;
+  selectPath: (path: string) => void;
   expanded: Record<string, boolean>;
   cache: Record<string, FileTreeEntry[] | undefined>;
   loading: Record<string, boolean>;
