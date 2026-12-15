@@ -870,6 +870,66 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
     expect(el.querySelector('[data-path="/other"]')).not.toBeNull();
   });
 
+  it('目标目录不在当前树根下时，先挪根再新建，输入框出现且能提交', async () => {
+    const newDocument = vi.fn(async (dir: string, name: string) => ({ ok: true, path: `${dir}/${name}`, error: '' }));
+    const openPath = vi.fn(async () => null);
+    let pushRoot: (root: string) => void = () => {};
+    install({
+      listFileTree: fakeList(),
+      newDocument,
+      openPath,
+      fileTreeRoot: async () => '/',
+      onFileTreeRoot: (handler) => {
+        pushRoot = handler;
+        return () => {};
+      },
+    });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+    // 先把树根挪到 /docs（用户选了文件夹）
+    pushRoot('/docs');
+    await flush();
+    expect(el.querySelector('.file-root')!.textContent).toBe('docs');
+
+    // 目标 /other 不在当前根 /docs 下：点新建应先挪根到 /other 再落输入框
+    mounted!.api.beginCreateInDir('/other');
+    await flush();
+    expect(el.querySelector('.file-root')!.textContent).toBe('other');
+    const inputs = el.querySelectorAll('.tree-create-input');
+    expect(inputs.length).toBe(1);
+    // 输入框在根部最上方（root===target 分支）
+    const tree = el.querySelector('.tree') as HTMLElement;
+    expect(tree.firstElementChild?.querySelector('.tree-create-input')).not.toBeNull();
+
+    const input = inputs[0] as HTMLInputElement;
+    input.value = '新文件.md';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await flush();
+    expect(newDocument).toHaveBeenCalledWith('/other', '新文件.md');
+  });
+
+  it('目标目录已从父缓存消失（读取失败）时，清理状态并给出可读错误', async () => {
+    const listFileTree = vi.fn(async (dir: string) => {
+      if (dir === '/docs') {
+        return { dir, entries: [{ name: 'gone', path: '/docs/gone', kind: 'dir' }], error: '' };
+      }
+      if (dir === '/docs/gone') {
+        return { dir, entries: [], error: '这个文件夹已经不在了' };
+      }
+      return TREE[dir] ?? { dir, entries: [], error: '' };
+    });
+    install({ listFileTree, fileTreeRoot: async () => '/' });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+
+    // 目标 /docs/gone 在树里但读取失败：不落输入框，给出可读错误，不残留输入行
+    mounted!.api.beginCreateInDir('/docs/gone');
+    await flush();
+    expect(el.querySelector('.tree-create-input')).toBeNull();
+    expect(el.querySelector('.file-empty')?.textContent).toContain('已经不在了');
+  });
+
   it('Esc 一次只关一层：菜单开着时按 Esc 只关菜单，不影响新建输入框', async () => {
     const newDocument = vi.fn(async (dir: string, name: string) => ({ ok: true, path: `${dir}/${name}`, error: '' }));
     const openPath = vi.fn(async () => null);

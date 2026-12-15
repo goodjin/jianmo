@@ -4,6 +4,7 @@
       <div v-if="root" class="file-root" :title="root">{{ rootName }}</div>
       <div v-if="rootBusy" class="file-empty">加载中…</div>
       <div v-else-if="rootErr" class="file-empty">{{ rootErr }}</div>
+      <div v-else-if="createNotice" class="file-empty">{{ createNotice }}</div>
       <div v-else class="tree-scroll">
         <ul class="tree" role="tree" aria-label="文件">
           <li
@@ -202,16 +203,18 @@ async function reveal(filePath: string): Promise<void> {
   }
 }
 
-async function applyRoot(next: string): Promise<void> {
+async function applyRoot(next: string, keepCreate = false): Promise<void> {
   const changed = next !== root.value;
   root.value = next;
   if (!next) {
     clearTree();
+    if (!keepCreate) cancelCreate();
     return;
   }
   if (changed) {
     // 树根真的要变了：进行中的新建输入框就不在界面上了，先收掉，避免回写错位置。
-    cancelCreate();
+    // beginCreateInDir 自己管创建状态（切根成功后才设置），这里默认收掉。
+    if (!keepCreate) cancelCreate();
     clearTree();
   }
   await fetchDir(next);
@@ -485,6 +488,8 @@ const NEW_DOC_DEFAULT_NAME = '未命名.md';
 const creatingPath = ref('');
 const createDraft = ref('');
 const createError = ref('');
+/** 新建流程里需要让用户在树区域看见的提示（目标读不出/已消失等），不依赖输入框是否渲染。 */
+const createNotice = ref('');
 let createBusy = false;
 
 function selectStem(): void {
@@ -505,41 +510,61 @@ function cancelCreate(): void {
   creatingPath.value = '';
   createDraft.value = '';
   createError.value = '';
+  createNotice.value = '';
 }
 
-/** 在目标目录顶部进入新建：目标不在当前树里就先挪根/展开到它，再聚焦输入框。 */
+/** 在目标目录顶部进入新建：先挪根/展开到目标，成功后才落输入框，失败只给可见提示。 */
 async function beginCreateInDir(dir: string): Promise<void> {
   const target = dir.trim();
   if (!target) return;
   cancelRename();
   closeMenu();
   closeFileInfo();
-  creatingPath.value = target;
-  createDraft.value = NEW_DOC_DEFAULT_NAME;
-  createError.value = '';
+
   if (!root.value) {
-    // 树还没根（初始化中）：直接把目标当根，根到了输入框就在顶部。
-    await applyRoot(target);
+    // 树还没根（初始化中）：直接把目标当根，根建好后再落输入框。
+    await applyRoot(target, true);
+    if (rootErr.value) {
+      createNotice.value = rootErr.value;
+      return;
+    }
   } else if (!isPathUnderRoot(root.value, target)) {
-    // 目标在当前树之外：挪根到目标目录，输入框渲染在根顶部。
-    await applyRoot(target);
+    // 目标在当前树之外：挪根到目标目录，根切好后再落输入框。
+    await applyRoot(target, true);
+    if (rootErr.value) {
+      createNotice.value = rootErr.value;
+      return;
+    }
   } else {
-    // 目标就在当前树里：连目标自身一起展开（祖先链 + 目标目录），再聚焦。
+    // 目标就在当前树里：连目标自身一起展开（祖先链 + 目标目录）。
     for (const ancestor of ancestorDirs(root.value, target)) {
       expanded[ancestor] = true;
-      if (cache[ancestor] === undefined) await fetchDir(ancestor);
+      if (cache[ancestor] === undefined) {
+        const page = await fetchDir(ancestor);
+        if (page.error) {
+          cancelCreate();
+          createNotice.value = page.error;
+          return;
+        }
+      }
     }
     expanded[target] = true;
     if (cache[target] === undefined) {
       const page = await fetchDir(target);
-      // 目标读不出来（已删除/无权限）：不要假装能新建，给出可读错误并收掉输入框。
+      // 目标读不出来（已删除/无权限）：不要假装能新建，清理状态并给出可见错误。
       if (page.error) {
-        createError.value = page.error;
-        await focusCreateInput();
+        cancelCreate();
+        createNotice.value = page.error;
         return;
       }
     }
   }
+
+  // 一切就绪才落输入框，避免被中途的切根清掉。
+  creatingPath.value = target;
+  createDraft.value = NEW_DOC_DEFAULT_NAME;
+  createError.value = '';
+  createNotice.value = '';
   await focusCreateInput();
 }
 
@@ -801,6 +826,8 @@ onUnmounted(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  padding-top: 5px;
+  padding-bottom: 5px;
 }
 .tree-create-slot {
   width: 16px;
