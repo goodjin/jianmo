@@ -63,6 +63,8 @@ import { resolveFileTreeRoot } from './fileTreeModel';
 import { openDialogProperties, splitOpenSelection } from './openSelection';
 import { applyFileRename, destinationTaken } from './fileRename';
 import { planTrash } from './trashFile';
+import { fileInfoError, shapeFileInfo } from './fileInfo';
+import { planNewDocument } from './newDocument';
 import {
   BLANK_TAB_TITLE,
   adoptDiskContent,
@@ -1233,6 +1235,39 @@ app.whenReady().then(() => {
   ipcMain.handle('app:trash-file', (_e, filePath: unknown) =>
     trashOpenedFile(typeof filePath === 'string' ? filePath : '')
   );
+  ipcMain.handle('app:file-info', (_e, filePath: unknown) => {
+    const target = typeof filePath === 'string' ? filePath.trim() : '';
+    if (!target) return { ok: false, path: '', error: '没有要查看的项目' };
+    const resolved = path.resolve(target);
+    try {
+      const stat = fs.statSync(resolved);
+      return shapeFileInfo({
+        path: resolved,
+        isDirectory: stat.isDirectory(),
+        size: stat.isFile() ? stat.size : undefined,
+        mtimeMs: stat.mtimeMs,
+      });
+    } catch (error) {
+      console.warn('[markly] 读取文件信息失败', { file: resolved, error });
+      return { ok: false, path: resolved, error: fileInfoError(error, resolved) };
+    }
+  });
+  ipcMain.handle('app:new-document', (_e, payload: unknown) => {
+    const obj = payload && typeof payload === 'object' ? (payload as { dir?: unknown; name?: unknown }) : {};
+    const dir = typeof obj.dir === 'string' ? obj.dir : '';
+    const name = typeof obj.name === 'string' ? obj.name : '';
+    const plan = planNewDocument(dir, name);
+    if (!plan.ok) return { ok: false, path: '', error: plan.error };
+    try {
+      fs.mkdirSync(plan.path ? path.dirname(plan.path) : dir, { recursive: true });
+      fs.writeFileSync(plan.path, '', { encoding: 'utf8' });
+      return { ok: true, path: plan.path, error: '' };
+    } catch (error) {
+      console.warn('[markly] 新建文件失败', { dir, name, error });
+      const message = error instanceof Error ? error.message.trim() : '';
+      return { ok: false, path: '', error: message || '新建文件失败' };
+    }
+  });
   ipcMain.handle('app:file-tree:list', (_e, dir: unknown, showHidden: unknown) => {
     // 目录树从文件系统根铺开，不再限制在曾经选过的文件夹里。
     const target = typeof dir === 'string' ? dir.trim() : '';

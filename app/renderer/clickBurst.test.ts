@@ -2,19 +2,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   CLICK_BURST_MS,
   PLAIN_BURST_CLASSES,
+  RIDGE_VISIBLE,
   burstFromClick,
   burstFromPointer,
   burstKind,
   clearClickBursts,
   clickBursts,
-  INK_WAVE_WIDTH,
   inkAmplitude,
-  inkShift,
-  inkWave,
-  paintInkMap,
   paintRidgeImage,
   placeRipple,
-  RIDGE_VISIBLE,
   ridgeInk,
   rippleEase,
   rippleFade,
@@ -176,53 +172,10 @@ describe('点击水波', () => {
     expect(left[left.length - 1]!.x - left[0]!.x).toBeGreaterThan(4);
   });
 
-  it('水纹有波峰和波谷，从按钮中心向外走', () => {
+  it('整段里波强开头结尾都是 0，字不会停在歪的位置', () => {
     expect(inkAmplitude(0)).toBe(0);
     expect(inkAmplitude(1)).toBe(0);
     expect(inkAmplitude(0.5)).toBeCloseTo(1);
-
-    const phase = 0.5;
-    const ring = 0.12 + phase * 0.98;
-    const half = INK_WAVE_WIDTH / 2;
-    expect(inkWave(ring + half, phase)).toBeGreaterThan(0.7);
-    expect(inkWave(ring - half, phase)).toBeLessThan(-0.7);
-    expect(Math.abs(inkWave(4.5, phase))).toBeLessThan(0.05);
-
-    const later = 0.72;
-    const laterRing = 0.12 + later * 0.98;
-    expect(laterRing).toBeGreaterThan(half);
-    const crest = inkShift(0.5 + ((laterRing + half) * 50) / 100, 0.5, later, 100, 100);
-    const trough = inkShift(0.5 + ((laterRing - half) * 50) / 100, 0.5, later, 100, 100);
-    expect(crest.x).toBeGreaterThan(0.6);
-    expect(trough.x).toBeLessThan(-0.6);
-    expect(inkShift(0.5, 0.5, phase, 100, 100)).toEqual({ x: 0, y: 0 });
-
-    const size = 81;
-    const data = new Uint8ClampedArray(size * size * 4);
-    paintInkMap(data, size, 0, 100, 100);
-    expect(data[0]).toBe(128);
-    expect(data[(40 * size + 40) * 4]).toBe(128);
-
-    paintInkMap(data, size, phase, 100, 100);
-    const mid = 40;
-    let maxRed = -1;
-    let minRed = 999;
-    let maxX = 0;
-    let minX = 0;
-    for (let x = mid; x < size; x++) {
-      const red = data[(mid * size + x) * 4]!;
-      if (red > maxRed) {
-        maxRed = red;
-        maxX = x;
-      }
-      if (red < minRed) {
-        minRed = red;
-        minX = x;
-      }
-    }
-    expect(maxRed).toBeGreaterThan(180);
-    expect(minRed).toBeLessThan(80);
-    expect(maxX).toBeGreaterThan(minX);
   });
 
   it('复制是热闹的一档，壳层按钮是轻的一档，文件行和禁用按钮不播', () => {
@@ -242,15 +195,12 @@ describe('点击水波', () => {
     expect(burstKind(button('tab-copy', true))).toBeNull();
   });
 
-  it('按下时从指尖冒出来，右键、点在按钮外、鼠标松开都不重复播', () => {
+  it('按下时从指尖冒出来，右键、点在按钮外、鼠标松开都不重复播，按钮上不挂位移滤镜', () => {
     const copy = button('tab-copy');
-    const icon = document.createElement('svg');
-    copy.appendChild(icon);
-
     copy.getBoundingClientRect = () => ({
       x: 0, y: 10, left: 0, top: 10, right: 80, bottom: 36, width: 80, height: 26, toJSON() { return {}; },
     });
-    const burst = burstFromPointer(pointerOn(icon, 0, 8, 14));
+    const burst = burstFromPointer(pointerOn(copy, 0, 8, 14));
     expect(burst?.rich).toBe(true);
     expect(burst?.x).toBe(8);
     expect(burst?.y).toBe(14);
@@ -311,15 +261,16 @@ describe('点击水波', () => {
     expect(copy.style.filter).toBe('');
   });
 
-  it('画布不可用时不给按钮加滤镜，卸掉时也不留定义', () => {
+  it('只画水波：按钮上不挂位移滤镜，水波播完不留定义', () => {
+    vi.useFakeTimers();
     const copy = button('tab-copy');
     copy.getBoundingClientRect = () => ({
       x: 0, y: 0, left: 0, top: 0, right: 28, bottom: 28, width: 28, height: 28, toJSON() { return {}; },
     });
     spawnClickBurst(14, 14, true, copy);
     expect(copy.style.filter).toBe('');
-    clearClickBursts();
+    vi.advanceTimersByTime(CLICK_BURST_MS);
     expect(copy.style.filter).toBe('');
-    expect(document.querySelectorAll('.markly-ink-defs')).toHaveLength(0);
+    expect(document.querySelector('svg.markly-ink-defs')).toBeNull();
   });
 });

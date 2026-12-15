@@ -39,6 +39,7 @@
           :top="recentPos.top"
           :left="recentPos.left"
           @open="onOpenRecent"
+          @create-new="onCreateNewFromRecent"
         />
       </div>
       <div class="file-tree-chrome">
@@ -84,163 +85,17 @@
       @new="onNewTab"
     >
       <template #tools>
-        <!-- 阅读导航组：非编辑 / 专注阅读时露出 -->
-        <template v-if="showReadingNav">
-          <button
-            class="chrome-btn tab-icon reading-flat"
-            type="button"
-            :disabled="!canNavBack"
-            title="后退（Alt+←）"
-            aria-label="后退"
-            @click="onNavBack"
-          >
-            <svg class="chrome-glyph" viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M10.2 3.2 5.4 8l4.8 4.8" />
-            </svg>
-          </button>
-          <button
-            class="chrome-btn tab-icon reading-flat"
-            type="button"
-            :disabled="!canNavForward"
-            title="前进（Alt+→）"
-            aria-label="前进"
-            @click="onNavForward"
-          >
-            <svg class="chrome-glyph" viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M5.8 3.2 10.6 8 5.8 12.8" />
-            </svg>
-          </button>
-          <button
-            class="chrome-btn tab-icon reading-flat"
-            type="button"
-            :class="{ active: searchUi.open }"
-            :disabled="isSettingsTab || editing || sourceOpen"
-            title="文内搜索（⌘/Ctrl+F）"
-            aria-label="文内搜索"
-            @click="toggleSearchBar"
-          >
-            <svg class="chrome-glyph" viewBox="0 0 16 16" aria-hidden="true">
-              <circle cx="7" cy="7" r="4.2" />
-              <path d="M10.2 10.2 13.5 13.5" />
-            </svg>
-          </button>
-          <button
-            v-if="hasOutline"
-            class="chrome-btn tab-icon reading-flat"
-            type="button"
-            :class="{ active: !outlineCollapsed }"
-            title="目录"
-            aria-label="目录"
-            @click="toggleOutline"
-          >
-            <svg class="chrome-glyph" viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M3 4.5h10M3 8h10M3 11.5h7" />
-            </svg>
-          </button>
-        </template>
-        <button
-          class="chrome-btn tab-icon reading-flat"
-          type="button"
-          :class="{ active: focusReading }"
-          :disabled="isSettingsTab"
-          :title="focusReading ? '退出专注阅读' : '专注阅读'"
-          :aria-label="focusReading ? '退出专注阅读' : '专注阅读'"
-          :aria-pressed="focusReading"
-          @click="toggleFocusReading"
-        >
-          <svg class="chrome-glyph" viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M2.5 3.5h11v9H2.5z" />
-            <path d="M5 6.5h6M5 9.5h4" />
-          </svg>
-        </button>
-        <button
-          v-if="editing && !focusReading"
-          class="chrome-btn tab-icon tab-undo"
-          type="button"
-          :disabled="!canUndo"
-          title="回退"
-          aria-label="回退"
-          @click="onUndo"
-        >
-          <svg class="chrome-glyph" viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M6.2 3.4 3 6.6l3.2 3.2" />
-            <path d="M3.2 6.6h6.1a3.3 3.3 0 1 1 0 6.6H8" />
-          </svg>
-        </button>
-        <button
-          v-if="editing && !focusReading"
-          class="chrome-btn tab-icon tab-redo"
-          type="button"
-          :disabled="!canRedo"
-          title="重做"
-          aria-label="重做"
-          @click="onRedo"
-        >
-          <svg class="chrome-glyph" viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M9.8 3.4 13 6.6 9.8 9.8" />
-            <path d="M12.8 6.6H6.7a3.3 3.3 0 1 0 0 6.6H8" />
-          </svg>
-        </button>
-        <button
-          v-if="editing && !focusReading"
-          class="chrome-btn tab-save"
-          type="button"
-          :disabled="!activeDirty || saving"
-          title="保存（Cmd/Ctrl+S）"
-          aria-label="保存"
-          @click="onSave"
-        >保存</button>
-        <button
-          v-if="!focusReading"
-          class="chrome-btn tab-source"
-          type="button"
-          :disabled="isSettingsTab"
-          :class="{ active: sourceOpen }"
-          :title="sourceTitle"
-          :aria-label="sourceTitle"
-          :aria-pressed="sourceOpen"
-          @click="toggleSource"
-        >
-          <svg v-if="sourceOpen" class="chrome-glyph" viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M1.6 8s2.2-3.6 6.4-3.6S14.4 8 14.4 8s-2.2 3.6-6.4 3.6S1.6 8 1.6 8z" />
-            <circle cx="8" cy="8" r="1.6" />
-          </svg>
-          <svg v-else class="chrome-glyph" viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M6 3.5 2.8 8 6 12.5M10 3.5 13.2 8 10 12.5" />
-          </svg>
-          <span>{{ sourceLabel }}</span>
-        </button>
-        <button
-          v-if="!focusReading"
-          class="chrome-btn tab-reload"
-          type="button"
-          :disabled="reloadDisabled"
-          :title="reloadTitle"
-          :aria-label="reloadTitle"
-          @click="onReload"
-        >刷新</button>
-        <button
-          v-if="!focusReading"
-          class="chrome-btn tab-edit"
-          type="button"
-          :disabled="isSettingsTab"
-          :class="{ active: editing }"
-          :title="editTitle"
-          :aria-label="editTitle"
-          :aria-pressed="editing"
-          @click="toggleEdit"
-        >编辑</button>
+        <!-- 右侧只留三点下拉菜单：阅读组、编辑组、导出组、设置组都收进去，分组固定显示，不可用置灰。 -->
         <div
-          ref="exportSplitRef"
+          ref="actionsSplitRef"
           class="actions-split"
           @mouseenter="onExportEnter"
           @mouseleave="onExportLeave"
         >
           <button
             class="chrome-btn tab-actions"
-            :class="{ 'reading-flat': focusReading }"
             type="button"
-            :title="exportOpen ? '' : actionsTitle"
+            :title="exportOpen ? '' : '菜单'"
             aria-label="菜单"
             aria-haspopup="menu"
             :aria-expanded="exportOpen"
@@ -254,6 +109,144 @@
             </svg>
           </button>
           <div v-if="exportOpen" id="actions-menu" class="actions-menu" role="menu" aria-label="菜单">
+            <p class="actions-group-title" aria-hidden="true">阅读</p>
+            <button
+              type="button"
+              class="action-item"
+              role="menuitem"
+              data-action="back"
+              :disabled="!showReadingNav || !canNavBack"
+              title="后退（Alt+←）"
+              @click="onMenuBack"
+            >
+              <svg class="action-glyph" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M10.2 3.2 5.4 8l4.8 4.8" />
+              </svg>
+              后退
+            </button>
+            <button
+              type="button"
+              class="action-item"
+              role="menuitem"
+              data-action="forward"
+              :disabled="!showReadingNav || !canNavForward"
+              title="前进（Alt+→）"
+              @click="onMenuForward"
+            >
+              <svg class="action-glyph" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M5.8 3.2 10.6 8 5.8 12.8" />
+              </svg>
+              前进
+            </button>
+            <button
+              type="button"
+              class="action-item"
+              role="menuitem"
+              data-action="search"
+              :disabled="isSettingsTab || editing || sourceOpen"
+              title="文内搜索（⌘/Ctrl+F）"
+              @click="onMenuSearch"
+            >
+              <svg class="action-glyph" viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="7" cy="7" r="4.2" />
+                <path d="M10.2 10.2 13.5 13.5" />
+              </svg>
+              文内搜索
+            </button>
+            <button
+              type="button"
+              class="action-item"
+              role="menuitem"
+              data-action="outline"
+              :disabled="!hasOutline"
+              :class="{ active: !outlineCollapsed }"
+              :title="hasOutline ? '目录' : '当前文档没有目录'"
+              @click="onMenuOutline"
+            >
+              <svg class="action-glyph" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M3 4.5h10M3 8h10M3 11.5h7" />
+              </svg>
+              目录
+            </button>
+            <p class="actions-group-title" aria-hidden="true">编辑</p>
+            <button
+              type="button"
+              class="action-item"
+              role="menuitem"
+              data-action="undo"
+              :disabled="!editing || !canUndo"
+              title="回退"
+              @click="onMenuUndo"
+            >
+              <svg class="action-glyph" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M6.2 3.4 3 6.6l3.2 3.2" />
+                <path d="M3.2 6.6h6.1a3.3 3.3 0 1 1 0 6.6H8" />
+              </svg>
+              回退
+            </button>
+            <button
+              type="button"
+              class="action-item"
+              role="menuitem"
+              data-action="redo"
+              :disabled="!editing || !canRedo"
+              title="重做"
+              @click="onMenuRedo"
+            >
+              <svg class="action-glyph" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M9.8 3.4 13 6.6 9.8 9.8" />
+                <path d="M12.8 6.6H6.7a3.3 3.3 0 1 0 0 6.6H8" />
+              </svg>
+              重做
+            </button>
+            <button
+              type="button"
+              class="action-item"
+              role="menuitem"
+              data-action="save"
+              :disabled="!activeDirty || saving || !editing"
+              title="保存（Cmd/Ctrl+S）"
+              @click="onSave"
+            >保存</button>
+            <button
+              type="button"
+              class="action-item"
+              role="menuitem"
+              data-action="source"
+              :disabled="isSettingsTab"
+              :class="{ active: sourceOpen }"
+              :title="sourceTitle"
+              @click="onMenuSource"
+            >
+              <svg v-if="sourceOpen" class="action-glyph" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M1.6 8s2.2-3.6 6.4-3.6S14.4 8 14.4 8s-2.2 3.6-6.4 3.6S1.6 8 1.6 8z" />
+                <circle cx="8" cy="8" r="1.6" />
+              </svg>
+              <svg v-else class="action-glyph" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M6 3.5 2.8 8 6 12.5M10 3.5 13.2 8 10 12.5" />
+              </svg>
+              {{ sourceLabel }}
+            </button>
+            <button
+              type="button"
+              class="action-item"
+              role="menuitem"
+              data-action="reload"
+              :disabled="reloadDisabled"
+              :title="reloadTitle"
+              @click="onReload"
+            >刷新</button>
+            <button
+              type="button"
+              class="action-item"
+              role="menuitem"
+              data-action="edit"
+              :disabled="isSettingsTab"
+              :class="{ active: editing }"
+              :title="editTitle"
+              @click="onMenuEdit"
+            >编辑</button>
+            <p class="actions-group-title" aria-hidden="true">导出</p>
             <button
               type="button"
               class="action-item"
@@ -272,9 +265,10 @@
               :disabled="exporting || isSettingsTab"
               @click="onPickExport('html')"
             >导出 HTML</button>
+            <p class="actions-group-title" aria-hidden="true">设置</p>
             <button
-              class="action-item tab-settings"
               type="button"
+              class="action-item tab-settings"
               role="menuitem"
               data-action="settings"
               title="设置（Cmd/Ctrl+,）"
@@ -462,6 +456,7 @@ import type { ExtensionMessage } from '@types';
 import { buildClipboardWrite, extractPreviewContentHtml } from '../electron/copyPayload';
 import { parseExportResult, type AppExportFormat } from '../electron/exportTypes';
 import { isMarkdownFileName } from '../electron/documentKind';
+import { parentDir } from '../electron/fileTreeModel';
 import { editingOriginalNote, formatDocumentSource, sourceFormatNote } from '../electron/sourceText';
 import { parseSaveResult } from '../electron/saveResult';
 import { mountSourceEditor, type SourceEditorHandle } from './sourceEditor';
@@ -599,7 +594,13 @@ const appChromeStyle = computed(() => {
 let filesResizeMove: ((ev: PointerEvent) => void) | null = null;
 let filesResizeUp: ((ev: PointerEvent) => void) | null = null;
 const treeCanGoUp = ref(false);
-const fileTreeRef = ref<{ goUp: () => Promise<void> } | null>(null);
+const fileTreeRef = ref<{
+  goUp: () => Promise<void>;
+  beginCreateInDir: (dir: string) => void;
+  createInRoot: () => void;
+  cancelCreate: () => void;
+  infoState: () => { target: string; info: unknown; busy: boolean; error: string };
+} | null>(null);
 const activeFilePath = computed(
   () => tabs.value.find((t) => t.id === activeTabId.value)?.filePath ?? ''
 );
@@ -621,8 +622,6 @@ const searchInputRef = ref<HTMLInputElement | null>(null);
 const mermaidOpen = ref(false);
 const mermaidSvg = ref('');
 const mermaidSource = ref('');
-/** 进入专注阅读前是否收起了文件树，退出时还原。 */
-let focusSavedTreeCollapsed: boolean | null = null;
 const selectionToast = ref('');
 let copiedTimer: ReturnType<typeof setTimeout> | null = null;
 let selectionToastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1033,6 +1032,7 @@ const hasOutline = computed(
 const showReadingNav = computed(
   () => !isSettingsTab.value && !editing.value && (!sourceOpen.value || focusReading.value)
 );
+/** 专注阅读（收起文件树）时露出底部状态栏：专注阅读 · 阅读宽度 · 文件大小。 */
 const showReadingStatus = computed(
   () => focusReading.value && !isSettingsTab.value && !editing.value && !sourceOpen.value
 );
@@ -1189,36 +1189,28 @@ function searchPrev(): void {
   postToPreview({ type: SEARCH_PREV });
 }
 
-function toggleFocusReading(): void {
-  if (isSettingsTab.value) return;
-  if (focusReading.value) {
-    focusReading.value = false;
-    if (focusSavedTreeCollapsed !== null) {
-      fileTreeCollapsed.value = focusSavedTreeCollapsed;
-      focusSavedTreeCollapsed = null;
-      try {
-        electronApp()?.storeSet?.('fileTreeCollapsed', fileTreeCollapsed.value);
-      } catch {
-        /* ignore */
-      }
-    }
-  } else {
-    focusSavedTreeCollapsed = fileTreeCollapsed.value;
-    focusReading.value = true;
-    if (!fileTreeCollapsed.value) {
-      fileTreeCollapsed.value = true;
-      closeRecent();
-      try {
-        electronApp()?.storeSet?.('fileTreeCollapsed', true);
-      } catch {
-        /* ignore */
-      }
-    }
+/**
+ * 「收起文件」即进入专注阅读：隐藏文件树、显示原有底部状态栏「专注阅读 · 阅读宽度 · 文件大小」。
+ * 「展开文件」退出。专注阅读本身没有独立按钮；状态恢复时与文件树收展保持一致。
+ */
+function toggleFileTree(): void {
+  fileTreeCollapsed.value = !fileTreeCollapsed.value;
+  focusReading.value = fileTreeCollapsed.value;
+  if (fileTreeCollapsed.value) {
+    closeRecent();
+    stopFilesResize();
+    // 专注阅读退出编辑与源码，回到干净的阅读状态。
     if (editing.value) void leaveEdit();
     if (sourceOpen.value) void toggleSource();
   }
+  persistFileTreeChromeState();
+}
+
+function persistFileTreeChromeState(): void {
   try {
-    electronApp()?.storeSet?.('focusReading', focusReading.value);
+    electronApp()?.storeSet?.('fileTreeCollapsed', fileTreeCollapsed.value);
+    // 专注阅读与文件树收展共用同一个开关，旧独立按钮的遗留状态清掉。
+    electronApp()?.storeSet?.('focusReading', fileTreeCollapsed.value);
   } catch {
     /* ignore */
   }
@@ -1481,19 +1473,6 @@ function toggleShowHidden(): void {
   }
 }
 
-function toggleFileTree(): void {
-  fileTreeCollapsed.value = !fileTreeCollapsed.value;
-  if (fileTreeCollapsed.value) {
-    closeRecent();
-    stopFilesResize();
-  }
-  try {
-    electronApp()?.storeSet?.('fileTreeCollapsed', fileTreeCollapsed.value);
-  } catch {
-    /* ignore */
-  }
-}
-
 function persistFileTreeWidth(): void {
   try {
     electronApp()?.storeSet?.('fileTreeWidth', fileTreeWidth.value);
@@ -1563,6 +1542,15 @@ function onGoUp(): void {
   void fileTreeRef.value?.goUp();
 }
 
+/** 在文件树顶部进入新建：目标目录是当前文档所在目录，没有文档就落在树根。 */
+function onCreateNewFromRecent(): void {
+  closeRecent();
+  if (fileTreeCollapsed.value) return;
+  const dir = activeFilePath.value ? parentDir(activeFilePath.value) : '';
+  if (dir) fileTreeRef.value?.beginCreateInDir(dir);
+  else fileTreeRef.value?.createInRoot();
+}
+
 function closeRecent(): void {
   recentOpen.value = false;
 }
@@ -1606,6 +1594,52 @@ function onExportButtonClick(): void {
   closeRecent();
   exportPinned.value = true;
   exportOpen.value = true;
+}
+
+/** 菜单项执行后关闭菜单。 */
+function runMenuAction(run: () => void): void {
+  closeExportMenu();
+  run();
+}
+
+function onMenuBack(): void {
+  if (!showReadingNav.value || !canNavBack.value) return;
+  runMenuAction(onNavBack);
+}
+
+function onMenuForward(): void {
+  if (!showReadingNav.value || !canNavForward.value) return;
+  runMenuAction(onNavForward);
+}
+
+function onMenuSearch(): void {
+  if (isSettingsTab.value || editing.value || sourceOpen.value) return;
+  runMenuAction(() => void toggleSearchBar());
+}
+
+function onMenuOutline(): void {
+  if (!hasOutline.value) return;
+  runMenuAction(toggleOutline);
+}
+
+function onMenuUndo(): void {
+  if (!editing.value || !canUndo.value) return;
+  runMenuAction(onUndo);
+}
+
+function onMenuRedo(): void {
+  if (!editing.value || !canRedo.value) return;
+  runMenuAction(onRedo);
+}
+
+function onMenuSource(): void {
+  if (isSettingsTab.value) return;
+  runMenuAction(() => void toggleSource());
+}
+
+function onMenuEdit(): void {
+  if (isSettingsTab.value) return;
+  runMenuAction(() => void toggleEdit());
 }
 
 function flashExport(text: string): void {
@@ -2048,20 +2082,15 @@ onMounted(() => {
   } catch {
     outlineCollapsed.value = false;
   }
+  // 专注阅读与文件树收展是同一个开关（收起文件即专注阅读），一起恢复。
   try {
-    fileTreeCollapsed.value = electronApp()?.storeGet?.('fileTreeCollapsed') === true;
+    const storedFocus = electronApp()?.storeGet?.('focusReading');
+    const storedCollapsed = electronApp()?.storeGet?.('fileTreeCollapsed');
+    fileTreeCollapsed.value = storedFocus === true || storedCollapsed === true;
   } catch {
     fileTreeCollapsed.value = false;
   }
-  try {
-    focusReading.value = electronApp()?.storeGet?.('focusReading') === true;
-    if (focusReading.value) {
-      focusSavedTreeCollapsed = fileTreeCollapsed.value;
-      if (!fileTreeCollapsed.value) fileTreeCollapsed.value = true;
-    }
-  } catch {
-    focusReading.value = false;
-  }
+  focusReading.value = fileTreeCollapsed.value;
   try {
     fileTreeWidth.value = readStoredFileTreeWidth(
       electronApp()?.storeGet?.('fileTreeWidth'),

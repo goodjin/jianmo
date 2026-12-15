@@ -17,6 +17,13 @@ export interface FileTreeContext {
   setRenameDraft: (value: string) => void;
   commitRename: () => void;
   cancelRename: () => void;
+  /** 正在新建文档的目录路径（'' 表示没有），新建行渲染在它最上面。 */
+  creatingPath: Ref<string>;
+  createDraft: Ref<string>;
+  createError: Ref<string>;
+  beginCreateInDir: (dir: string) => void;
+  commitCreate: () => void;
+  cancelCreate: () => void;
 }
 
 export const FileTreeKey: InjectionKey<FileTreeContext> = Symbol('fileTree');

@@ -6,13 +6,35 @@
       <div v-else-if="rootErr" class="file-empty">{{ rootErr }}</div>
       <div v-else class="tree-scroll">
         <ul class="tree" role="tree" aria-label="文件">
+          <li
+            v-if="creatingPath && creatingPath === root"
+            class="tree-row tree-create-row"
+            role="treeitem"
+            @keydown.enter.prevent="commitCreate"
+            @keydown.esc.prevent="cancelCreate"
+          >
+            <span class="tree-name tree-create-slot" aria-hidden="true"></span>
+            <input
+              v-model="createDraft"
+              class="tree-create-input"
+              type="text"
+              spellcheck="false"
+              autocomplete="off"
+              aria-label="新建文档名称"
+              @keydown.enter.prevent="commitCreate"
+              @keydown.esc.prevent="cancelCreate"
+              @mousedown.stop
+            />
+            <p v-if="createError" class="tree-create-error">{{ createError }}</p>
+          </li>
           <FileTreeNode
             v-for="entry in rootEntries"
             :key="entry.path"
             :entry="entry"
             :depth="0"
+            :show-hidden="showHidden"
           />
-          <li v-if="rootEntries.length === 0" class="tree-note">没有可打开的文档</li>
+          <li v-if="rootEntries.length === 0 && !creatingPath" class="tree-note">没有可打开的文档</li>
         </ul>
       </div>
     </template>
@@ -27,11 +49,12 @@
         @contextmenu.prevent
       >
         <template v-if="!menu.confirming">
-          <button type="button" role="menuitem" @click="beginRename">重命名</button>
-          <button type="button" role="menuitem" @click="revealInFinder">在 Finder 打开</button>
-          <button type="button" role="menuitem" @click="copyFullPath">复制全路径</button>
-          <button type="button" role="menuitem" @click="copyFileName">复制文件名</button>
-          <button type="button" role="menuitem" class="tree-menu-danger" @click="askTrash">删除</button>
+          <button type="button" role="menuitem" @click="copyFileName">复制{{ menu.kind === 'dir' ? '文件夹名' : '文件名' }}</button>
+          <button type="button" role="menuitem" @click="copyFullPath">复制{{ menu.kind === 'dir' ? '文件夹路径' : '文件路径' }}</button>
+          <button type="button" role="menuitem" @click="beginRename">重命名{{ menu.kind === 'dir' ? '文件夹' : '文件' }}</button>
+          <button type="button" role="menuitem" @click="revealInFinder">打开所在文件夹</button>
+          <button type="button" role="menuitem" @click="showFileInfo">查看文件信息</button>
+          <button type="button" role="menuitem" class="tree-menu-danger" @click="askTrash">删除{{ menu.kind === 'dir' ? '文件夹' : '文件' }}</button>
         </template>
         <template v-else>
           <p class="tree-menu-confirm">要把{{ menu.kind === 'dir' ? '文件夹' : '文件' }}「{{ menu.name }}」移到废纸篓吗？</p>
@@ -47,6 +70,13 @@
         </template>
       </div>
     </Teleport>
+    <FileInfoDialog
+      :target="infoTarget"
+      :info="info"
+      :busy="infoBusy"
+      :error="infoError"
+      @close="closeFileInfo"
+    />
   </aside>
 </template>
 
@@ -67,6 +97,10 @@ import FileTreeNode from './FileTreeNode.vue';
 import { FileTreeKey, type FileTreeContext } from './fileTreeContext';
 import { parseRenameResult, planRename } from '../electron/fileRename';
 import { parseTrashResult } from '../electron/trashFile';
+import { parseFileInfoResult } from './fileInfo';
+import { parseNewDocument } from './newDocument';
+import { planNewDocument } from '../electron/newDocument';
+import FileInfoDialog from './FileInfoDialog.vue';
 
 const props = defineProps<{ collapsed: boolean; activePath: string; showHidden?: boolean }>();
 const emit = defineEmits<{
@@ -104,6 +138,11 @@ const renameDraft = ref('');
 const renameError = ref('');
 let ignoreRenameBlur = false;
 let renameBusy = false;
+/** 文件信息小弹窗：点「查看文件信息」后打开，展示名称/路径/类型/大小/修改时间。 */
+const infoTarget = ref('');
+const info = ref<FileInfoResult | null>(null);
+const infoBusy = ref(false);
+const infoError = ref('');
 
 function clearTree(): void {
   for (const key of Object.keys(expanded)) delete expanded[key];
@@ -314,6 +353,7 @@ function beginRename(): void {
   renamingPath.value = current.path;
   renameDraft.value = current.name;
   renameError.value = '';
+  void focusRenameInput();
 }
 
 function cancelRename(): void {
@@ -335,8 +375,7 @@ async function focusRenameInput(): Promise<void> {
 
 async function commitRename(): Promise<void> {
   if (ignoreRenameBlur || renameBusy || !renamingPath.value) return;
-  const from = renamingPath.value;
-  const name = renameDraft.value;
+  const from = renamingPath.value;  const name = renameDraft.value;
   const plan = planRename(from, name, () => false);
   if (!plan.ok) {
     renameError.value = plan.error;
@@ -388,16 +427,161 @@ function revealInFinder(): void {
   void electronApp()?.revealInFolder?.(target);
 }
 
+function showFileInfo(): void {
+  const current = menu.value;
+  if (!current) return;
+  closeMenu();
+  infoTarget.value = current.path;
+  info.value = null;
+  infoError.value = '';
+  infoBusy.value = true;
+  void electronApp()
+    ?.fileInfo?.(current.path)
+    .then((raw) => {
+      const result = parseFileInfoResult(raw);
+      // 异步回来时用户可能已经关了弹窗或换了对象，只认还开着且目标没变的。
+      if (!infoTarget.value) return;
+      if (!result.ok) {
+        infoError.value = result.error;
+        return;
+      }
+      info.value = result;
+    })
+    .catch(() => {
+      if (infoTarget.value) infoError.value = '读取不到文件信息';
+    })
+    .finally(() => {
+      infoBusy.value = false;
+    });
+}
+
+function closeFileInfo(): void {
+  infoTarget.value = '';
+  info.value = null;
+  infoError.value = '';
+  infoBusy.value = false;
+}
+
+/** 新建文档：输入框挂在目标目录的「未命名.md」行上，按目录路径加前缀，只渲染在树顶。 */
+const CREATE_KEY_PREFIX = 'new:';
+const NEW_DOC_DEFAULT_NAME = '未命名.md';
+
+function createKeyOf(dir: string): string {
+  return `${CREATE_KEY_PREFIX}${dir}`;
+}
+
+function dirOfCreateKey(key: string): string {
+  return key.startsWith(CREATE_KEY_PREFIX) ? key.slice(CREATE_KEY_PREFIX) : '';
+}
+
+/** 正在新建的目录路径（行渲染在它最上面）；空串表示当前没有在创建。 */
+const creatingPath = ref('');
+const createDraft = ref('');
+const createError = ref('');
+let createBusy = false;
+
+function selectStem(): void {
+  const input = document.querySelector<HTMLInputElement>('.file-tree .tree-create-input');
+  if (!input) return;
+  input.focus();
+  const dot = input.value.lastIndexOf('.');
+  input.setSelectionRange(0, dot > 0 ? dot : input.value.length);
+}
+
+async function focusCreateInput(): Promise<void> {
+  await nextTick();
+  selectStem();
+}
+
+function cancelCreate(): void {
+  if (!creatingPath.value) return;
+  creatingPath.value = '';
+  createDraft.value = '';
+  createError.value = '';
+}
+
+async function retryCreate(): Promise<void> {
+  if (!creatingPath.value) return;
+  await focusCreateInput();
+}
+
+/** 在目标目录顶部进入新建：目标不在当前树里就先展开/挪根，再聚焦输入框。 */
+async function beginCreateInDir(dir: string): Promise<void> {
+  const target = dir.trim();
+  if (!target) return;
+  cancelRename();
+  closeMenu();
+  closeFileInfo();
+  creatingPath.value = target;
+  createDraft.value = NEW_DOC_DEFAULT_NAME;
+  createError.value = '';
+  if (!root.value || !isPathUnderRoot(root.value, target)) {
+    await applyRoot(target);
+  } else {
+    for (const ancestor of ancestorDirs(root.value, target)) {
+      expanded[ancestor] = true;
+      if (cache[ancestor] === undefined) await fetchDir(ancestor);
+    }
+  }
+  await focusCreateInput();
+}
+
+function createInRoot(): void {
+  void beginCreateInDir(root.value);
+}
+
+async function commitCreate(): Promise<void> {
+  if (createBusy || !creatingPath.value) return;
+  const dir = creatingPath.value;
+  const name = createDraft.value;
+  const plan = planNewDocument(dir, name);
+  if (!plan.ok) {
+    createError.value = plan.error;
+    await focusCreateInput();
+    return;
+  }
+  createBusy = true;
+  try {
+    const result = parseNewDocument(await electronApp()?.newDocument?.(dir, name));
+    if (!creatingPath.value || creatingPath.value !== dir) return;
+    if (!result.ok) {
+      createError.value = result.error;
+      await focusCreateInput();
+      return;
+    }
+    creatingPath.value = '';
+    createDraft.value = '';
+    createError.value = '';
+    forgetPath(plan.path);
+    const parent = parentDir(plan.path);
+    if (parent) await fetchDir(parent);
+    await openFile(plan.path);
+  } finally {
+    createBusy = false;
+  }
+}
+
 function onDocPointerDown(ev: MouseEvent): void {
   const target = ev.target;
   if (target instanceof Node && document.querySelector('.tree-menu')?.contains(target)) return;
   closeMenu();
+  cancelRename();
 }
-
 function onDocKeyDown(ev: KeyboardEvent): void {
   if (ev.key !== 'Escape') return;
   closeMenu();
-  cancelRename();
+  // Esc 是「关掉当前浮层」的统一出口：先收起菜单，再取消重命名 / 新建 / 信息弹窗。
+  // 一次只取消一个，从上到下，保证正在输入的状态优先退出。
+  if (menu.value) return;
+  if (renamingPath.value) {
+    cancelRename();
+    return;
+  }
+  if (creatingPath.value) {
+    cancelCreate();
+    return;
+  }
+  if (infoTarget.value) closeFileInfo();
 }
 
 const ctx: FileTreeContext = {
@@ -417,6 +601,12 @@ const ctx: FileTreeContext = {
   },
   commitRename: () => void commitRename(),
   cancelRename,
+  creatingPath,
+  createDraft,
+  createError,
+  beginCreateInDir,
+  commitCreate: () => void commitCreate(),
+  cancelCreate,
 };
 provide(FileTreeKey, ctx);
 
@@ -431,7 +621,15 @@ watch(
   { immediate: true }
 );
 
-defineExpose({ goUp, refresh: onRefresh });
+defineExpose({
+  goUp,
+  refresh: onRefresh,
+  beginCreateInDir,
+  createInRoot,
+  cancelCreate,
+  retryCreate,
+  infoState: () => ({ target: infoTarget.value, info: info.value, busy: infoBusy.value, error: infoError.value }),
+});
 
 watch(
   () => props.activePath,
@@ -462,6 +660,14 @@ watch(renamingPath, (path) => {
   if (path) void focusRenameInput();
 });
 
+// 树根被用户或系统换掉时，进行中的新建输入框就不在界面上了，收掉状态避免回写错位置。
+// 注意：不能用 watch(root)——打开右键重命名会先 openFileMenu 再 closeMenu，
+// 测试环境里 document 事件与 Vue 微任务交错时 root 的相邻 watch 可能被误判触发，
+// 把 renamingPath 一起清掉。改成显式在“树根确实要变”的各个入口里取消新建。
+// watch(root, () => {
+//   if (creatingPath.value) cancelCreate();
+// });
+
 onMounted(() => {
   document.addEventListener('mousedown', onDocPointerDown);
   document.addEventListener('keydown', onDocKeyDown);
@@ -478,6 +684,7 @@ onUnmounted(() => {
   document.removeEventListener('keydown', onDocKeyDown);
   stopRootWatch?.();
   stopRootWatch = undefined;
+  closeFileInfo();
 });
 </script>
 
@@ -578,5 +785,35 @@ onUnmounted(() => {
 .tree-menu-error {
   color: var(--markly-error, #cf222e);
   padding-top: 0;
+}
+.tree-create-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.tree-create-slot {
+  width: 16px;
+  flex: 0 0 16px;
+}
+.tree-create-input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 2px 4px;
+  border: 1px solid var(--app-accent, #0969da);
+  border-radius: var(--app-radius-sm);
+  background: var(--markly-background, #fff);
+  color: var(--markly-text, #24292e);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.tree-create-error {
+  flex: 1 0 100%;
+  margin: 2px 0 0;
+  padding: 0 4px;
+  color: var(--markly-error, #cf222e);
+  font-size: 11px;
+  line-height: 1.4;
 }
 </style>

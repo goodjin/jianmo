@@ -29,10 +29,7 @@
       v-else
       type="button"
       class="tree-row"
-      :class="{
-        current: entry.kind === 'file' && entry.path === activePath,
-        dir: entry.kind === 'dir',
-      }"
+      :class="rowClass"
       :style="{ paddingLeft: 12 + depth * 14 + 'px' }"
       :title="entry.path"
       :data-path="entry.path"
@@ -44,14 +41,39 @@
       <span class="tree-name">{{ entry.name }}</span>
     </button>
     <ul v-if="entry.kind === 'dir' && open" class="tree-children" role="group">
+      <li
+        v-if="isCreating"
+        class="tree-row tree-create-row"
+        role="treeitem"
+        :style="{ paddingLeft: 8 + depth * 14 + 'px' }"
+        @keydown.enter.prevent="onCommitCreate"
+        @keydown.esc.prevent="onCancelCreate"
+      >
+        <span class="tree-create-slot" aria-hidden="true"></span>
+        <input
+          :value="createDraft"
+          class="tree-create-input"
+          type="text"
+          spellcheck="false"
+          autocomplete="off"
+          aria-label="新建文档名称"
+          @click.stop
+          @mousedown.stop
+          @input="onCreateInput"
+          @keydown.enter.prevent="onCommitCreate"
+          @keydown.esc.prevent="onCancelCreate"
+        />
+        <p v-if="createError" class="tree-create-error">{{ createError }}</p>
+      </li>
       <li v-if="busy" class="tree-note">加载中…</li>
       <li v-else-if="err" class="tree-note">{{ err }}</li>
-      <li v-else-if="children.length === 0" class="tree-note">没有可打开的文档</li>
+      <li v-else-if="children.length === 0 && !isCreating" class="tree-note">没有可打开的文档</li>
       <FileTreeNode
         v-for="child in children"
         :key="child.path"
         :entry="child"
         :depth="depth + 1"
+        :show-hidden="showHidden"
       />
     </ul>
   </li>
@@ -64,7 +86,7 @@ import FileTreeNode from './FileTreeNode.vue';
 import { FileTreeKey } from './fileTreeContext';
 import { fileIconKey, iconShape, type FileIconKey } from './fileIcon';
 
-const props = defineProps<{ entry: FileTreeEntry; depth: number }>();
+const props = defineProps<{ entry: FileTreeEntry; depth: number; showHidden?: boolean }>();
 const ctx = inject(FileTreeKey);
 
 const activePath = computed(() => ctx?.activePath.value ?? '');
@@ -78,6 +100,32 @@ const iconSvg = computed(() => `<svg viewBox="0 0 16 16" width="16" height="16" 
 const renaming = computed(() => !!ctx && ctx.renamingPath.value === props.entry.path);
 const renameDraft = computed(() => (renaming.value ? ctx?.renameDraft.value ?? '' : ''));
 const renameError = computed(() => (renaming.value ? ctx?.renameError.value ?? '' : ''));
+/** 开启显示隐藏项后，以点开头的条目名字用次要文字色淡化，和普通项区分。 */
+const dotHidden = computed(() => props.showHidden === true && props.entry.name.startsWith('.'));
+const rowClass = computed(() => ({
+  current: props.entry.kind === 'file' && props.entry.path === activePath.value,
+  dir: props.entry.kind === 'dir',
+  'dot-hidden': dotHidden.value,
+}));
+
+/** 新建输入框落在这个目录顶部时，本节点负责渲染它。 */
+const isCreating = computed(() => !!ctx && ctx.creatingPath.value === props.entry.path);
+const createDraft = computed(() => (isCreating.value ? ctx?.createDraft.value ?? '' : ''));
+const createError = computed(() => (isCreating.value ? ctx?.createError.value ?? '' : ''));
+
+function onCreateInput(ev: Event): void {
+  const value = ev.target instanceof HTMLInputElement ? ev.target.value : '';
+  if (!ctx) return;
+  ctx.createDraft.value = value;
+}
+
+function onCommitCreate(): void {
+  void ctx?.commitCreate();
+}
+
+function onCancelCreate(): void {
+  ctx?.cancelCreate();
+}
 
 function onClick(): void {
   if (!ctx) return;
@@ -133,6 +181,8 @@ function onCancelRename(): void {
   cursor: pointer;
 }
 .tree-row:hover { background: var(--markly-surfaceHover, #eaeef2); }
+/* 以点开头的隐藏项：名字用次要文字色淡化，与普通项区分。 */
+.tree-row.dot-hidden .tree-name { color: var(--markly-textSecondary, #57606a); }
 .tree-row.current {
   background: color-mix(in srgb, var(--markly-primary, #0969da) 16%, transparent);
   font-weight: 600;

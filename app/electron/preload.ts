@@ -48,6 +48,8 @@ contextBridge.exposeInMainWorld('electron', {
   renameFile: (from: string, name: string): Promise<unknown> =>
     ipcRenderer.invoke('app:rename-file', { from, name }),
   trashFile: (filePath: string): Promise<unknown> => ipcRenderer.invoke('app:trash-file', filePath),
+  newDocument: (dir: string, name: string): Promise<unknown> => ipcRenderer.invoke('app:new-document', { dir, name }),
+  fileInfo: (filePath: string): Promise<unknown> => ipcRenderer.invoke('app:file-info', filePath),
   onFileTreeRoot: (handler: (root: string) => void): (() => void) => {
     const listener = (_e: Electron.IpcRendererEvent, root: unknown) => {
       handler(typeof root === 'string' ? root : '');

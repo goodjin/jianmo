@@ -4,13 +4,16 @@
   <div class="recent-menu" role="menu" aria-label="最近打开" :style="{ top: top + 'px', left: left + 'px' }">
     <div class="recent-head">
       <span class="recent-title">最近打开</span>
-      <button
-        type="button"
-        class="recent-clear"
-        :disabled="items.length === 0"
-        title="清空全部历史"
-        @click="onClear"
-      >全部清理</button>
+      <div class="recent-head-actions">
+        <button type="button" class="recent-create" title="新建文档" aria-label="新建文档" @click="emit('create-new')">新建文档</button>
+        <button
+          type="button"
+          class="recent-clear"
+          :disabled="items.length === 0"
+          title="清空全部历史"
+          @click="onClear"
+        >全部清理</button>
+      </div>
     </div>
 
     <div v-if="items.length === 0" class="recent-empty">暂无打开记录</div>
@@ -86,6 +89,7 @@ import { electronApp } from './electronBridge';
 defineProps<{ top: number; left: number }>();
 const emit = defineEmits<{
   (e: 'open', filePath: string): void;
+  (e: 'create-new'): void;
 }>();
 
 const items = ref<RecentFileRecord[]>([]);
@@ -207,6 +211,11 @@ defineExpose({ refresh });
   padding: 6px 12px 10px;
   border-bottom: 1px solid var(--markly-border-color, #d0d7de);
 }
+.recent-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .recent-title {
   font-size: 12px;
   font-weight: 600;
@@ -226,6 +235,18 @@ defineExpose({ refresh });
 }
 .recent-clear:hover:not(:disabled) { background: #ffebe9; }
 .recent-clear:disabled { opacity: 0.45; cursor: default; color: var(--markly-textSecondary, #6a737d); }
+.recent-create {
+  font-size: 12px;
+  line-height: 1.3;
+  padding: 6px 10px;
+  min-height: 28px;
+  border: 1px solid var(--markly-border-color, #d0d7de);
+  border-radius: var(--app-radius-sm);
+  background: var(--markly-background, #fff);
+  cursor: pointer;
+  color: var(--markly-text, #1f2328);
+}
+.recent-create:hover { background: var(--markly-surfaceHover, #eaeef2); }
 .recent-empty {
   padding: 14px 14px;
   font-size: 12px;
