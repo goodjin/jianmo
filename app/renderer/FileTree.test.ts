@@ -1406,22 +1406,34 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
     const otherRow = rowOf(el, '/other/c.md');
     expect(otherRow.classList.contains('selected')).toBe(false);
     expect(otherRow.closest('li')!.getAttribute('aria-selected')).toBe('false');
+
+    // 切回原来的根目录：之前选中的旧对象重新出现在树里，不能还带着选中
+    pushRoot('/');
+    await flush();
+    const backRow = rowOf(el, '/docs/a.md');
+    expect(backRow).not.toBeNull();
+    expect(backRow.classList.contains('selected')).toBe(false);
+    expect(backRow.closest('li')!.getAttribute('aria-selected')).toBe('false');
+    expect(selectedPaths(el)).toEqual([]);
   });
 
-  it('删除成功后清除被删对象的选中，其它行 aria-selected 保持 false', async () => {
-    let trashed = false;
+  it('删除成功后清除被删对象的选中；同路径行重新列出时也不带选中，其它行 aria-selected 保持 false', async () => {
+    let present = true;
     const listFileTree = vi.fn(async (dir: string) => {
-      if (trashed && dir === '/docs') {
+      if (dir === '/docs') {
         return {
           dir,
-          entries: [{ name: 'notes', path: '/docs/notes', kind: 'dir' as const }],
+          entries: [
+            { name: 'notes', path: '/docs/notes', kind: 'dir' as const },
+            ...(present ? [{ name: 'a.md', path: '/docs/a.md', kind: 'file' as const }] : []),
+          ],
           error: '',
         };
       }
       return TREE[dir] ?? { dir, entries: [], error: '' };
     });
     const trashFile = vi.fn(async (filePath: string) => {
-      trashed = true;
+      present = false;
       return { ok: true, path: filePath, error: '' };
     });
     install({ listFileTree, trashFile });
@@ -1440,6 +1452,16 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
     expect(el.querySelector('[data-path="/docs/a.md"]')).toBeNull();
     expect(selectedPaths(el)).toEqual([]);
     expect(ariaSelected(el, '/docs/notes')).toBe('false');
+
+    // 同路径文件重新被列出来（例如重新创建后刷新）：选中已在删除成功时清掉，新行不能带选中
+    present = true;
+    await mounted!.api.refresh();
+    await flush();
+    const again = rowOf(el, '/docs/a.md');
+    expect(again).not.toBeNull();
+    expect(again.classList.contains('selected')).toBe(false);
+    expect(again.closest('li')!.getAttribute('aria-selected')).toBe('false');
+    expect(selectedPaths(el)).toEqual([]);
   });
 
   it('重命名成功后选中跟随新路径，旧路径不再选中', async () => {
@@ -1478,6 +1500,116 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
     expect(selectedPaths(el)).toEqual(['/docs/notes/c.md']);
     expect(ariaSelected(el, '/docs/notes/c.md')).toBe('true');
     expect(ariaSelected(el, '/docs/notes')).toBe('false');
+  });
+
+  it('目录重命名成功后，位于该目录下的选中子项跟随新路径前缀', async () => {
+    let renamed = false;
+    const listFileTree = vi.fn(async (dir: string) => {
+      if (dir === '/') {
+        return {
+          dir,
+          entries: [
+            renamed
+              ? { name: 'docs2', path: '/docs2', kind: 'dir' as const }
+              : { name: 'docs', path: '/docs', kind: 'dir' as const },
+            { name: 'other', path: '/other', kind: 'dir' as const },
+          ],
+          error: '',
+        };
+      }
+      if (dir === '/docs' || dir === '/docs2') {
+        return { dir, entries: [{ name: 'notes', path: `${dir}/notes`, kind: 'dir' as const }], error: '' };
+      }
+      if (dir === '/docs/notes' || dir === '/docs2/notes') {
+        return { dir, entries: [{ name: 'b.md', path: `${dir}/b.md`, kind: 'file' as const }], error: '' };
+      }
+      return { dir, entries: [], error: '' };
+    });
+    const renameFile = vi.fn(async () => {
+      renamed = true;
+      return { ok: true, path: '/docs2', error: '' };
+    });
+    install({ listFileTree, renameFile });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+
+    // 右键文件夹打开菜单（此时选中文件夹），再把选中项落到它的子文件上，随后重命名该文件夹
+    openFileMenu(el, '/docs');
+    await flush();
+    rowOf(el, '/docs/notes/b.md').click();
+    await flush();
+    expect(selectedPaths(el)).toEqual(['/docs/notes/b.md']);
+    clickMenu('重命名文件夹');
+    await flush();
+    const input = el.querySelector('.tree-rename') as HTMLInputElement;
+    input.value = 'docs2';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await flush();
+
+    expect(renameFile).toHaveBeenCalledWith('/docs', 'docs2');
+    expect(el.querySelector('[data-path="/docs"]')).toBeNull();
+    // 重新展开新路径，选中应跟着前缀落到 /docs2/notes/b.md
+    mounted!.app._instance!.props.activePath = '/docs2/notes/b.md';
+    await flush();
+    const moved = rowOf(el, '/docs2/notes/b.md');
+    expect(moved).not.toBeNull();
+    expect(moved.classList.contains('selected')).toBe(true);
+    expect(moved.closest('li')!.getAttribute('aria-selected')).toBe('true');
+    expect(selectedPaths(el)).toEqual(['/docs2/notes/b.md']);
+  });
+
+  it('删除目录成功后清掉其下选中子项；目录重新列出时旧子项不带选中', async () => {
+    let present = true;
+    const listFileTree = vi.fn(async (dir: string) => {
+      if (dir === '/') {
+        return {
+          dir,
+          entries: [
+            ...(present ? [{ name: 'docs', path: '/docs', kind: 'dir' as const }] : []),
+            { name: 'other', path: '/other', kind: 'dir' as const },
+          ],
+          error: '',
+        };
+      }
+      return TREE[dir] ?? { dir, entries: [], error: '' };
+    });
+    const trashFile = vi.fn(async (filePath: string) => {
+      present = false;
+      return { ok: true, path: filePath, error: '' };
+    });
+    install({ listFileTree, trashFile });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+
+    // 菜单作用在目录 /docs 上，选中项是它下面的子文件
+    openFileMenu(el, '/docs');
+    await flush();
+    rowOf(el, '/docs/notes/b.md').click();
+    await flush();
+    expect(selectedPaths(el)).toEqual(['/docs/notes/b.md']);
+    clickMenu('删除文件夹');
+    await flush();
+    trashActions().find((btn) => btn.textContent === '移到废纸篓')!.click();
+    await flush();
+
+    expect(trashFile).toHaveBeenCalledWith('/docs');
+    expect(el.querySelector('[data-path="/docs"]')).toBeNull();
+    expect(selectedPaths(el)).toEqual([]);
+
+    // 同路径目录重新被列出并展开：其下子项不能还带着之前残留的选中
+    present = true;
+    await mounted!.api.refresh();
+    await flush();
+    mounted!.app._instance!.props.activePath = '/other/c.md';
+    await flush();
+    mounted!.app._instance!.props.activePath = '/docs/notes/b.md';
+    await flush();
+    const again = rowOf(el, '/docs/notes/b.md');
+    expect(again).not.toBeNull();
+    expect(again.classList.contains('selected')).toBe(false);
+    expect(again.closest('li')!.getAttribute('aria-selected')).toBe('false');
+    expect(selectedPaths(el)).toEqual([]);
   });
 
   it('活动文件 current 与右键选中同时存在时仍可区分，清除选中后 current 不丢', async () => {
