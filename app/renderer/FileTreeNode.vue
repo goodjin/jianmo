@@ -160,6 +160,40 @@ function onCancelRename(): void {
   margin: 0;
   padding: 0;
 }
+/* 嵌套新建输入行：这些类由 FileTreeNode 模板渲染，必须在本组件 scoped 里定义，
+   否则父组件 FileTree 的 scoped 属性打不中嵌套行，输入框会变成浏览器默认样式。 */
+.tree-create-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+.tree-create-slot {
+  width: 16px;
+  flex: 0 0 16px;
+}
+.tree-create-input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 2px 4px;
+  border: 1px solid var(--app-accent, #0969da);
+  border-radius: var(--app-radius-sm);
+  background: var(--markly-background, #fff);
+  color: var(--markly-text, #24292e);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.tree-create-error {
+  flex: 1 0 100%;
+  margin: 2px 0 0;
+  padding: 0 4px;
+  color: var(--markly-error, #cf222e);
+  font-size: 11px;
+  line-height: 1.4;
+}
 .tree-row {
   display: flex;
   align-items: center;

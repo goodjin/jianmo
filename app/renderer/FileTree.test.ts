@@ -988,6 +988,35 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
     expect(el.querySelector('.tree-notice')).toBeNull();
   });
 
+  it('openPath 成功（返回真实路径）时也清掉 createNotice 提示条', async () => {
+    const listFileTree = vi.fn(async (dir: string) => {
+      if (dir === '/docs') {
+        return { dir, entries: [{ name: 'gone', path: '/docs/gone', kind: 'dir' }], error: '' };
+      }
+      if (dir === '/docs/gone') {
+        return { dir, entries: [], error: '这个文件夹已经不在了' };
+      }
+      return TREE[dir] ?? { dir, entries: [], error: '' };
+    });
+    // 成功分支：主进程 openPath 返回打开的文件路径（非空字符串）
+    const openPath = vi.fn(async () => '/other/c.md');
+    install({ listFileTree, openPath, fileTreeRoot: async () => '/' });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+
+    mounted!.api.beginCreateInDir('/docs/gone');
+    await flush();
+    expect(el.querySelector('.tree-notice')).not.toBeNull();
+
+    // 点 /other 展开，再点 /other/c.md：openFile 成功返回路径，提示条应被清掉
+    (el.querySelector('[data-path="/other"]') as HTMLElement).click();
+    await flush();
+    (el.querySelector('[data-path="/other/c.md"]') as HTMLElement).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await flush();
+    expect(openPath).toHaveBeenCalledWith('/other/c.md');
+    expect(el.querySelector('.tree-notice')).toBeNull();
+  });
+
   it('Esc 一次只关一层：菜单开着时按 Esc 只关菜单，不影响新建输入框', async () => {
     const newDocument = vi.fn(async (dir: string, name: string) => ({ ok: true, path: `${dir}/${name}`, error: '' }));
     const openPath = vi.fn(async () => null);

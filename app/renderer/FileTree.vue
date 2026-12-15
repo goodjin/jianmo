@@ -291,11 +291,11 @@ function toggleDir(dir: string): void {
 }
 
 async function openFile(file: string): Promise<void> {
+  createNotice.value = '';
   const opened = await electronApp()?.openPath?.(file);
   if (opened) return;
   const parent = parentDir(file);
   if (parent) await fetchDir(parent);
-  createNotice.value = '';
 }
 
 function closeMenu(): void {
@@ -530,14 +530,14 @@ async function beginCreateInDir(dir: string): Promise<void> {
     // 树还没根（初始化中）：直接把目标当根，根建好后再落输入框。
     await applyRoot(target, true);
     if (rootErr.value) {
-      createNotice.value = rootErr.value;
+      // 根读取失败时错误已在 rootErr 区域显示，不再重复塞到 createNotice。
       return;
     }
   } else if (!isPathUnderRoot(root.value, target)) {
     // 目标在当前树之外：挪根到目标目录，根切好后再落输入框。
     await applyRoot(target, true);
     if (rootErr.value) {
-      createNotice.value = rootErr.value;
+      // 同上：错误已在 rootErr 区域可见，不再重复。
       return;
     }
   } else {
