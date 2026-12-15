@@ -1,6 +1,6 @@
 {
   "name": "markly-app",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "private": true,
   "description": "Markly 独立桌面文档查看与编辑器（Markdown / JSON / 文本，脱离 VSCode）",
   "author": "Markly <hi@agentlab.fun>",

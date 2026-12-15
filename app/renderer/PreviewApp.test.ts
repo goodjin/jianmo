@@ -320,6 +320,145 @@ describe('PreviewApp 顶栏与大纲', () => {
     expect(el.querySelector('.file-tree .file-head')).toBeNull();
   });
 
+  it('三点菜单 13 个按钮每一项恰好带一个图标，新补的 6 个图标非空', async () => {
+    const el = mount();
+    await flush();
+    await openActions(el);
+    const menu = el.querySelector('.actions-menu') as HTMLElement;
+    const items = [...menu.querySelectorAll('.action-item')] as HTMLButtonElement[];
+    expect(items).toHaveLength(13);
+    expect(items.map((item) => item.dataset.action)).toEqual([
+      'back',
+      'forward',
+      'search',
+      'outline',
+      'undo',
+      'redo',
+      'save',
+      'source',
+      'reload',
+      'edit',
+      'pdf',
+      'html',
+      'settings',
+    ]);
+    for (const item of items) {
+      const glyphs = item.querySelectorAll('svg.action-glyph');
+      expect(glyphs).toHaveLength(1);
+      const glyph = glyphs[0]!;
+      expect(glyph.getAttribute('aria-hidden')).toBe('true');
+      // 图标在文字前面，且至少由一条 path/circle 画出来
+      expect(item.firstElementChild).toBe(glyph);
+      expect(glyph.querySelectorAll('path, circle').length).toBeGreaterThanOrEqual(1);
+    }
+    // 源码预览态是文档页图标（无瞳孔圆点）
+    expect(menu.querySelector('[data-action="source"] .action-glyph')!.querySelectorAll('circle')).toHaveLength(0);
+    // 新补的 6 个：每个图标至少两条笔画，path 的 d 都非空
+    for (const action of ['save', 'reload', 'edit', 'pdf', 'html', 'settings']) {
+      const glyph = menu.querySelector(`.action-item[data-action="${action}"] .action-glyph`) as SVGElement;
+      const shapes = glyph.querySelectorAll('path, circle');
+      expect(shapes.length).toBeGreaterThanOrEqual(2);
+      for (const shape of shapes) {
+        if (shape.tagName.toLowerCase() === 'path') {
+          expect(shape.getAttribute('d')?.trim()).not.toBe('');
+        }
+      }
+    }
+    // 禁用态（默认无改动，保存禁用）也带图标
+    const save = menu.querySelector('[data-action="save"]') as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    expect(save.querySelector('.action-glyph')).not.toBeNull();
+    // 源码打开后的 active 态换成眼睛图标（带瞳孔圆点），仍恰好一个图标
+    await clickAction(el, 'source');
+    await settle();
+    await openActions(el);
+    const reopened = el.querySelector('.actions-menu') as HTMLElement;
+    const sourceItem = reopened.querySelector('[data-action="source"]') as HTMLButtonElement;
+    expect(sourceItem.classList.contains('active')).toBe(true);
+    expect(sourceItem.querySelectorAll('svg.action-glyph')).toHaveLength(1);
+    expect(sourceItem.querySelector('.action-glyph')!.querySelectorAll('circle')).toHaveLength(1);
+  });
+
+  it('后退/前进改用带箭杆的直箭头，回退/重做弯箭头保持不变', async () => {
+    const el = mount();
+    await flush();
+    await openActions(el);
+    const menu = el.querySelector('.actions-menu') as HTMLElement;
+    const ds = (action: string) =>
+      [...(menu.querySelector(`[data-action="${action}"] .action-glyph`) as SVGElement).querySelectorAll('path')].map(
+        (path) => path.getAttribute('d') ?? ''
+      );
+    // 同一高度上水平跨度 ≥ 5.5 的段才算箭杆；旧的单尖括号没有任何水平段
+    const shaftSpan = (d: string): number => {
+      const tokens = d.match(/[a-zA-Z]|-?\d*\.?\d+/g) ?? [];
+      let i = 0;
+      let x = 0;
+      let y = 0;
+      const points: Array<{ x: number; y: number }> = [];
+      while (i < tokens.length) {
+        const cmd = tokens[i++]!;
+        const num = () => Number(tokens[i++]);
+        if (cmd === 'M' || cmd === 'L') {
+          x = num();
+          y = num();
+          points.push({ x, y });
+        } else if (cmd === 'm' || cmd === 'l') {
+          x += num();
+          y += num();
+          points.push({ x, y });
+        } else if (cmd === 'H') {
+          x = num();
+          points.push({ x, y });
+        } else if (cmd === 'h') {
+          x += num();
+          points.push({ x, y });
+        } else if (cmd === 'V') {
+          y = num();
+          points.push({ x, y });
+        } else if (cmd === 'v') {
+          y += num();
+          points.push({ x, y });
+        } else if (cmd !== 'z' && cmd !== 'Z') {
+          break;
+        }
+      }
+      let span = 0;
+      for (let a = 0; a < points.length; a++) {
+        for (let b = a + 1; b < points.length; b++) {
+          if (Math.abs(points[a]!.y - points[b]!.y) < 1e-6) {
+            span = Math.max(span, Math.abs(points[a]!.x - points[b]!.x));
+          }
+        }
+      }
+      return span;
+    };
+    const back = ds('back');
+    const forward = ds('forward');
+    // 各两条笔画：一条水平箭杆 + 一条箭头折线
+    expect(back).toHaveLength(2);
+    expect(forward).toHaveLength(2);
+    expect(back.some((d) => shaftSpan(d) >= 5.5)).toBe(true);
+    expect(forward.some((d) => shaftSpan(d) >= 5.5)).toBe(true);
+    // 不再是旧的单尖括号造型
+    expect(back).not.toContain('M10.2 3.2 5.4 8l4.8 4.8');
+    expect(forward).not.toContain('M5.8 3.2 10.6 8 5.8 12.8');
+    // 回退/重做仍是两条笔画的弯箭头（带圆弧），形状原样保留
+    expect(ds('undo')).toEqual(['M6.2 3.4 3 6.6l3.2 3.2', 'M3.2 6.6h6.1a3.3 3.3 0 1 1 0 6.6H8']);
+    expect(ds('redo')).toEqual(['M9.8 3.4 13 6.6 9.8 9.8', 'M12.8 6.6H6.7a3.3 3.3 0 1 0 0 6.6H8']);
+  });
+
+  it('后退/前进/回退/重做的悬停提示区分阅读位置历史与编辑撤销', async () => {
+    const el = mount();
+    await flush();
+    await openActions(el);
+    const title = (action: string) =>
+      (el.querySelector(`.action-item[data-action="${action}"]`) as HTMLElement).getAttribute('title');
+    expect(title('back')).toBe('后退到上一个阅读位置（Alt+←）');
+    expect(title('forward')).toBe('前进到下一个阅读位置（Alt+→）');
+    expect(title('undo')).toBe('回退上一步编辑');
+    expect(title('redo')).toBe('重做刚回退的编辑');
+  });
+
   it('收起文件后左侧只留展开箭头，打开和目录按钮都让开', async () => {
     const storeSet = vi.fn();
     (window as unknown as { electron: ElectronAppBridge }).electron.storeSet = storeSet;
@@ -1565,7 +1704,7 @@ describe('原文编辑', () => {
     await openActions(el);
     expect((el.querySelector('.action-item[data-action="undo"]') as HTMLButtonElement).disabled).toBe(true);
     expect((el.querySelector('.action-item[data-action="undo"]') as HTMLButtonElement).querySelector('svg')).not.toBeNull();
-    expect(el.querySelector('.action-item[data-action="undo"]')?.getAttribute('title')).toBe('回退');
+    expect(el.querySelector('.action-item[data-action="undo"]')?.getAttribute('title')).toBe('回退上一步编辑');
     const redoBtn = el.querySelector('.action-item[data-action="redo"]') as HTMLButtonElement;
     expect(redoBtn.disabled).toBe(true);
     expect(redoBtn.textContent?.trim()).toBe('重做');
