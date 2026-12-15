@@ -3,41 +3,43 @@
     <template v-if="!collapsed">
       <div v-if="root" class="file-root" :title="root">{{ rootName }}</div>
       <div v-if="rootBusy" class="file-empty">加载中…</div>
-      <div v-else-if="rootErr" class="file-empty">{{ rootErr }}</div>
-      <div v-else-if="createNotice" class="file-empty">{{ createNotice }}</div>
-      <div v-else class="tree-scroll">
-        <ul class="tree" role="tree" aria-label="文件">
-          <li
-            v-if="creatingPath && creatingPath === root"
-            class="tree-create-row"
-            role="treeitem"
-            @keydown.enter.prevent="commitCreate"
-            @keydown.esc.prevent="cancelCreate"
-          >
-            <span class="tree-create-slot" aria-hidden="true"></span>
-            <input
-              v-model="createDraft"
-              class="tree-create-input"
-              type="text"
-              spellcheck="false"
-              autocomplete="off"
-              aria-label="新建文档名称"
+      <template v-else>
+        <div v-if="rootErr" class="file-empty">{{ rootErr }}</div>
+        <p v-if="createNotice" class="tree-notice">{{ createNotice }}</p>
+        <div class="tree-scroll">
+          <ul class="tree" role="tree" aria-label="文件">
+            <li
+              v-if="creatingPath && creatingPath === root"
+              class="tree-create-row"
+              role="treeitem"
               @keydown.enter.prevent="commitCreate"
               @keydown.esc.prevent="cancelCreate"
-              @mousedown.stop
+            >
+              <span class="tree-create-slot" aria-hidden="true"></span>
+              <input
+                v-model="createDraft"
+                class="tree-create-input"
+                type="text"
+                spellcheck="false"
+                autocomplete="off"
+                aria-label="新建文档名称"
+                @keydown.enter.prevent="commitCreate"
+                @keydown.esc.prevent="cancelCreate"
+                @mousedown.stop
+              />
+              <p v-if="createError" class="tree-create-error">{{ createError }}</p>
+            </li>
+            <FileTreeNode
+              v-for="entry in rootEntries"
+              :key="entry.path"
+              :entry="entry"
+              :depth="0"
+              :show-hidden="showHidden"
             />
-            <p v-if="createError" class="tree-create-error">{{ createError }}</p>
-          </li>
-          <FileTreeNode
-            v-for="entry in rootEntries"
-            :key="entry.path"
-            :entry="entry"
-            :depth="0"
-            :show-hidden="showHidden"
-          />
-          <li v-if="rootEntries.length === 0 && !creatingPath" class="tree-note">没有可打开的文档</li>
-        </ul>
-      </div>
+            <li v-if="rootEntries.length === 0 && !creatingPath" class="tree-note">没有可打开的文档</li>
+          </ul>
+        </div>
+      </template>
     </template>
     <Teleport to="body">
       <div
@@ -279,6 +281,7 @@ async function onRefresh(): Promise<void> {
 }
 
 function toggleDir(dir: string): void {
+  createNotice.value = '';
   if (expanded[dir]) {
     expanded[dir] = false;
     return;
@@ -292,6 +295,7 @@ async function openFile(file: string): Promise<void> {
   if (opened) return;
   const parent = parentDir(file);
   if (parent) await fetchDir(parent);
+  createNotice.value = '';
 }
 
 function closeMenu(): void {
@@ -520,6 +524,7 @@ async function beginCreateInDir(dir: string): Promise<void> {
   cancelRename();
   closeMenu();
   closeFileInfo();
+  createNotice.value = '';
 
   if (!root.value) {
     // 树还没根（初始化中）：直接把目标当根，根建好后再落输入框。
@@ -626,7 +631,12 @@ function onDocKeyDown(ev: KeyboardEvent): void {
     cancelCreate();
     return;
   }
-  if (infoTarget.value) closeFileInfo();
+  if (infoTarget.value) {
+    closeFileInfo();
+    return;
+  }
+  // 没有其它浮层时，Esc 清掉新建流程的提示（目录读不出/已消失），避免只能靠再次触发才消失。
+  if (createNotice.value) createNotice.value = '';
 }
 
 const ctx: FileTreeContext = {
@@ -752,6 +762,16 @@ onUnmounted(() => {
   color: var(--markly-textSecondary, #57606a);
   font-size: 12px;
   line-height: 1.5;
+}
+.tree-notice {
+  margin: 6px 8px 0;
+  padding: 6px 8px;
+  border: 1px solid var(--markly-error-border, rgba(207, 34, 46, 0.35));
+  border-radius: 6px;
+  background: var(--markly-error-bg, rgba(207, 34, 46, 0.08));
+  color: var(--markly-error, #cf222e);
+  font-size: 12px;
+  line-height: 1.45;
 }
 .tree-scroll {
   /* 只在文件树里滚。名字超出用省略号，不要再出一条横条和正文连成一条。 */

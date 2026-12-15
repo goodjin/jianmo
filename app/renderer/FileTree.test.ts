@@ -923,11 +923,69 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
     const el = mount({ activePath: '/docs/notes/b.md' });
     await flush();
 
-    // 目标 /docs/gone 在树里但读取失败：不落输入框，给出可读错误，不残留输入行
+    // 目标 /docs/gone 在树里但读取失败：不落输入框，给出可读错误；错误只是提示条，树仍在、条目仍可点
     mounted!.api.beginCreateInDir('/docs/gone');
     await flush();
     expect(el.querySelector('.tree-create-input')).toBeNull();
-    expect(el.querySelector('.file-empty')?.textContent).toContain('已经不在了');
+    expect(el.querySelector('.tree-notice')?.textContent).toContain('已经不在了');
+    // 树没有被整片替换：原来的条目仍在
+    expect(el.querySelector('[data-path="/docs/gone"]')).not.toBeNull();
+    expect(el.querySelector('.tree-scroll')).not.toBeNull();
+  });
+
+  it('createNotice 出现后 Esc 可清掉提示条', async () => {
+    const listFileTree = vi.fn(async (dir: string) => {
+      if (dir === '/docs') {
+        return { dir, entries: [{ name: 'gone', path: '/docs/gone', kind: 'dir' }], error: '' };
+      }
+      if (dir === '/docs/gone') {
+        return { dir, entries: [], error: '这个文件夹已经不在了' };
+      }
+      return TREE[dir] ?? { dir, entries: [], error: '' };
+    });
+    install({ listFileTree, fileTreeRoot: async () => '/' });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+
+    mounted!.api.beginCreateInDir('/docs/gone');
+    await flush();
+    expect(el.querySelector('.tree-notice')).not.toBeNull();
+
+    // 没有菜单/重命名/输入框时，Esc 清掉提示条
+    el.querySelector('.tree-scroll')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await flush();
+    expect(el.querySelector('.tree-notice')).toBeNull();
+    // 树仍在
+    expect(el.querySelector('.tree-scroll')).not.toBeNull();
+  });
+
+  it('开始新动作会清掉 createNotice 提示条', async () => {
+    const listFileTree = vi.fn(async (dir: string) => {
+      if (dir === '/docs') {
+        return { dir, entries: [{ name: 'gone', path: '/docs/gone', kind: 'dir' }], error: '' };
+      }
+      if (dir === '/docs/gone') {
+        return { dir, entries: [], error: '这个文件夹已经不在了' };
+      }
+      return TREE[dir] ?? { dir, entries: [], error: '' };
+    });
+    const openPath = vi.fn(async () => null);
+    install({ listFileTree, openPath, fileTreeRoot: async () => '/' });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+
+    mounted!.api.beginCreateInDir('/docs/gone');
+    await flush();
+    expect(el.querySelector('.tree-notice')).not.toBeNull();
+
+    // 点一个顶层文件条目（/other/c.md，/other 展开）：openFile 会清掉提示条
+    (el.querySelector('[data-path="/other"]') as HTMLElement).click();
+    await flush();
+    const entry = el.querySelector('[data-path="/other/c.md"]') as HTMLElement;
+    entry.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await flush();
+    expect(openPath).toHaveBeenCalledWith('/other/c.md');
+    expect(el.querySelector('.tree-notice')).toBeNull();
   });
 
   it('Esc 一次只关一层：菜单开着时按 Esc 只关菜单，不影响新建输入框', async () => {
