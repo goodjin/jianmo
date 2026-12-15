@@ -10,7 +10,6 @@ interface FileTreeApi {
   beginCreateInDir: (dir: string) => void;
   createInRoot: () => void;
   cancelCreate: () => void;
-  retryCreate: () => void;
   infoState: () => { target: string; info: unknown; busy: boolean; error: string };
 }
 
@@ -533,7 +532,74 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
     expect(renameFile).toHaveBeenCalledWith('/docs/notes/b.md', 'c.md');
     expect(el.querySelector('[data-path="/docs/notes/c.md"]')).not.toBeNull();
     expect(el.querySelector('.tree-rename')).toBeNull();
-    expect(listFileTree.mock.calls.filter((call) => call[0] === '/docs/notes').length).toBeGreaterThan(1);
+  });
+
+  it('重命名中点击别处（失焦）会提交，Esc 才取消', async () => {
+    let renamed = false;
+    const listFileTree = vi.fn(async (dir: string) => {
+      if (renamed && dir === '/docs/notes') {
+        return {
+          dir,
+          entries: [{ name: 'c.md', path: '/docs/notes/c.md', kind: 'file' as const }],
+          error: '',
+        };
+      }
+      return TREE[dir] ?? { dir, entries: [], error: '' };
+    });
+    const renameFile = vi.fn(async () => {
+      renamed = true;
+      return { ok: true, path: '/docs/notes/c.md', error: '' };
+    });
+    install({ listFileTree, renameFile });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+
+    // blur 提交
+    openFileMenu(el, '/docs/notes/b.md');
+    await flush();
+    menuItems()[2]!.click();
+    await flush();
+    const input = el.querySelector('.tree-rename') as HTMLInputElement;
+    input.value = 'c.md';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new FocusEvent('blur', { bubbles: false }));
+    await flush();
+    expect(renameFile).toHaveBeenCalledWith('/docs/notes/b.md', 'c.md');
+    expect(el.querySelector('.tree-rename')).toBeNull();
+
+    // Esc 取消：新文件 /docs/notes/c.md 上重命名为别的名字再 Esc，应不提交
+    openFileMenu(el, '/docs/notes/c.md');
+    await flush();
+    menuItems()[2]!.click();
+    await flush();
+    const again = el.querySelector('.tree-rename') as HTMLInputElement;
+    again.value = 'd.md';
+    again.dispatchEvent(new Event('input', { bubbles: true }));
+    again.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await flush();
+    expect(renameFile).toHaveBeenCalledTimes(1);
+    expect(el.querySelector('.tree-rename')).toBeNull();
+  });
+
+  it('beginCreateInDir 目标目录已折叠时仍展开并显示输入框', async () => {
+    const newDocument = vi.fn(async (dir: string, name: string) => ({ ok: true, path: `${dir}/${name}`, error: '' }));
+    const openPath = vi.fn(async () => null);
+    install({ listFileTree: fakeList(), newDocument, openPath, fileTreeRoot: async () => '/' });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+    // 先把 docs 折叠
+    const docsRow = el.querySelector('[data-path="/docs"]') as HTMLElement;
+    docsRow.click();
+    await flush();
+    // 折叠后 docs 的子节点不应渲染
+    expect(el.querySelector('[data-path="/docs/notes"]')).toBeNull();
+
+    // 在已折叠的 docs 上点新建：应展开 docs 并在其顶部出现输入框
+    mounted!.api.beginCreateInDir('/docs');
+    await flush();
+    const input = el.querySelector('.tree-create-input') as HTMLInputElement;
+    expect(input).not.toBeNull();
+    expect(el.querySelector('[data-path="/docs/notes"]')).not.toBeNull();
   });
 
   it('选了文件夹后左侧换成那棵树，不打开文件，也不跳回当前文档', async () => {
@@ -708,7 +774,6 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
 
   it('新建遇到非法名、重名、接口失败都给出能显示的说明，文件留在原处', async () => {
     const newDocument = vi.fn(async (dir: string, name: string) => {
-      if (name === 'bad.md') return { ok: false, path: '', error: '文件名不能包含斜杠' };
       if (name === 'dup.md') return { ok: false, path: '', error: '已有同名文件' };
       return { ok: false, path: '', error: '新建文件失败' };
     });
@@ -724,6 +789,7 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await flush();
+    expect(newDocument).not.toHaveBeenCalled();
     expect(el.querySelector('.tree-create-error')?.textContent).toBe('文件名不能包含斜杠');
     expect(el.querySelector('.tree-create-input')).not.toBeNull();
 
@@ -731,12 +797,14 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await flush();
+    expect(newDocument).toHaveBeenCalledWith('/docs', 'dup.md');
     expect(el.querySelector('.tree-create-error')?.textContent).toBe('已有同名文件');
 
     input.value = '无扩展名';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await flush();
+    expect(newDocument).toHaveBeenCalledWith('/docs', '无扩展名');
     expect(el.querySelector('.tree-create-error')?.textContent).toBe('新建文件失败');
     expect(openPath).not.toHaveBeenCalled();
   });

@@ -8,7 +8,6 @@ import {
   burstKind,
   clearClickBursts,
   clickBursts,
-  inkAmplitude,
   paintRidgeImage,
   placeRipple,
   ridgeInk,
@@ -170,12 +169,6 @@ describe('点击水波', () => {
     expect(brightest.x).toBeGreaterThan(outerMost.x);
     expect(brightest.sum).toBeGreaterThan(outerMost.sum + 40);
     expect(left[left.length - 1]!.x - left[0]!.x).toBeGreaterThan(4);
-  });
-
-  it('整段里波强开头结尾都是 0，字不会停在歪的位置', () => {
-    expect(inkAmplitude(0)).toBe(0);
-    expect(inkAmplitude(1)).toBe(0);
-    expect(inkAmplitude(0.5)).toBeCloseTo(1);
   });
 
   it('复制是热闹的一档，壳层按钮是轻的一档，文件行和禁用按钮不播', () => {

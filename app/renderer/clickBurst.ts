@@ -106,12 +106,7 @@ export function placeRipple(box: ButtonBox, _x = 0, _y = 0): { x: number; y: num
   };
 }
 
-/** 整段里波有多强。开头和结尾是 0。 */
-export function inkAmplitude(phase: number): number {
-  if (phase <= 0 || phase >= 1) return 0;
-  return Math.sin(Math.PI * phase);
-}
-
+/** 三次贝塞尔：把时间 0~1 换成缓动曲线上的位置。 */
 function unitBezier(u: number, p1: number, p2: number): number {
   const c = 3 * p1;
   const b = 3 * (p2 - p1) - c;

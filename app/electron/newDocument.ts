@@ -3,7 +3,7 @@
  * 建目录、写空文件由主进程按返回的 plan 执行。
  */
 
-/** 只检查名字：空名、`.` / `..`、带斜杠一律拒绝；目标目录必须存在。 */
+/** 只检查名字：空名、`.` / `..`、带斜杠一律拒绝。 */
 export function planNewDocument(dirPath: string, name: string): { ok: true; path: string } | { ok: false; error: string } {
   const dir = String(dirPath ?? '').trim();
   const clean = String(name ?? '').trim();

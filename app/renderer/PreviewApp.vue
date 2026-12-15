@@ -95,7 +95,7 @@
           <button
             class="chrome-btn tab-actions"
             type="button"
-            :title="exportOpen ? '' : '菜单'"
+            :title="exportOpen ? '' : actionsTitle"
             aria-label="菜单"
             aria-haspopup="menu"
             :aria-expanded="exportOpen"
@@ -159,7 +159,7 @@
               role="menuitem"
               data-action="outline"
               :disabled="!hasOutline"
-              :class="{ active: !outlineCollapsed }"
+              :class="{ active: hasOutline && !outlineCollapsed }"
               :title="hasOutline ? '目录' : '当前文档没有目录'"
               @click="onMenuOutline"
             >
@@ -206,7 +206,7 @@
               data-action="save"
               :disabled="!activeDirty || saving || !editing"
               title="保存（Cmd/Ctrl+S）"
-              @click="onSave"
+              @click="runMenuAction(onSave)"
             >保存</button>
             <button
               type="button"
@@ -641,6 +641,7 @@ const exportHint = ref('');
 let exportCloseTimer: ReturnType<typeof setTimeout> | null = null;
 let exportHintTimer: ReturnType<typeof setTimeout> | null = null;
 
+/** 三点按钮的 title：导出/保存进行或刚结束时短暂显示反馈，其余时候是「菜单」。 */
 const actionsTitle = computed(() => {
   if (exporting.value) return '正在导出…';
   if (exportHint.value) return exportHint.value;
@@ -1733,8 +1734,17 @@ function onDocKeydown(ev: KeyboardEvent): void {
       ev.preventDefault();
       return;
     }
-    closeRecent();
-    closeExportMenu();
+    // Esc 一次只关一个浮层：先收最近打开，再收操作菜单。
+    if (recentOpen.value) {
+      closeRecent();
+      ev.preventDefault();
+      return;
+    }
+    if (exportOpen.value) {
+      closeExportMenu();
+      ev.preventDefault();
+      return;
+    }
     return;
   }
   const mod = ev.metaKey || ev.ctrlKey;

@@ -8,12 +8,12 @@
         <ul class="tree" role="tree" aria-label="文件">
           <li
             v-if="creatingPath && creatingPath === root"
-            class="tree-row tree-create-row"
+            class="tree-create-row"
             role="treeitem"
             @keydown.enter.prevent="commitCreate"
             @keydown.esc.prevent="cancelCreate"
           >
-            <span class="tree-name tree-create-slot" aria-hidden="true"></span>
+            <span class="tree-create-slot" aria-hidden="true"></span>
             <input
               v-model="createDraft"
               class="tree-create-input"
@@ -24,9 +24,40 @@
               @keydown.enter.prevent="commitCreate"
               @keydown.esc.prevent="cancelCreate"
               @mousedown.stop
+              @blur="commitCreate"
             />
             <p v-if="createError" class="tree-create-error">{{ createError }}</p>
           </li>
+          <template v-else-if="creatingPath">
+            <FileTreeNode
+              v-for="entry in creatingPathEntries"
+              :key="entry.path"
+              :entry="entry"
+              :depth="0"
+              :show-hidden="showHidden"
+            />
+            <li
+              class="tree-create-row"
+              role="treeitem"
+              @keydown.enter.prevent="commitCreate"
+              @keydown.esc.prevent="cancelCreate"
+            >
+              <span class="tree-create-slot" aria-hidden="true"></span>
+              <input
+                v-model="createDraft"
+                class="tree-create-input"
+                type="text"
+                spellcheck="false"
+                autocomplete="off"
+                aria-label="新建文档名称"
+                @keydown.enter.prevent="commitCreate"
+                @keydown.esc.prevent="cancelCreate"
+                @mousedown.stop
+                @blur="commitCreate"
+              />
+              <p v-if="createError" class="tree-create-error">{{ createError }}</p>
+            </li>
+          </template>
           <FileTreeNode
             v-for="entry in rootEntries"
             :key="entry.path"
@@ -120,6 +151,28 @@ const rootErr = computed(() => (root.value ? errors[root.value] ?? '' : ''));
 const rootBusy = computed(
   () => !!root.value && loading[root.value] === true && cache[root.value] === undefined
 );
+/** 新建目标目录相对当前树根的位置：'' = 树根本身，'/docs' = 树根下 docs，'/other' = 树外。 */
+const creatingPathEntries = computed(() => {
+  const target = creatingPath.value;
+  if (!target || !root.value) return [];
+  if (target === root.value) return rootEntries.value;
+  if (!isPathUnderRoot(root.value, target)) {
+    // 目标在当前树外：挪根到目标目录，此时它就是根，entries 会是空的（根到了输入框在顶部）。
+    return [];
+  }
+  // 目标在树里：沿目标目录路径逐层取出祖先条目，输入框落在它最上面。
+  const relative = target.slice(root.value.length).replace(/^\//, '');
+  const segments = relative ? relative.split('/') : [];
+  const entries: FileTreeEntry[] = [];
+  let dir = root.value;
+  for (const segment of segments) {
+    const entry = (cache[dir] ?? []).find((item) => item.name === segment);
+    if (!entry) break;
+    entries.push(entry);
+    dir = entry.path;
+  }
+  return entries;
+});
 
 interface FileMenuState {
   path: string;
@@ -143,6 +196,8 @@ const infoTarget = ref('');
 const info = ref<FileInfoResult | null>(null);
 const infoBusy = ref(false);
 const infoError = ref('');
+/** 请求序号：异步回来时只认还开着且目标没变的那一次，过期的回包（含错误与 finally）一律丢弃。 */
+let infoSeq = 0;
 
 function clearTree(): void {
   for (const key of Object.keys(expanded)) delete expanded[key];
@@ -207,7 +262,11 @@ async function applyRoot(next: string): Promise<void> {
     clearTree();
     return;
   }
-  if (changed) clearTree();
+  if (changed) {
+    // 树根真的要变了：进行中的新建输入框就不在界面上了，先收掉，避免回写错位置。
+    cancelCreate();
+    clearTree();
+  }
   await fetchDir(next);
   await reveal(props.activePath);
 }
@@ -435,12 +494,19 @@ function showFileInfo(): void {
   info.value = null;
   infoError.value = '';
   infoBusy.value = true;
-  void electronApp()
-    ?.fileInfo?.(current.path)
+  const seq = ++infoSeq;
+  const api = electronApp();
+  if (!api?.fileInfo) {
+    // 桥接没暴露 fileInfo（老宿主）：不要永远停在「读取中…」，给一句能显示的说明。
+    infoBusy.value = false;
+    infoError.value = '当前版本不支持查看文件信息';
+    return;
+  }
+  api.fileInfo(current.path)
     .then((raw) => {
       const result = parseFileInfoResult(raw);
-      // 异步回来时用户可能已经关了弹窗或换了对象，只认还开着且目标没变的。
-      if (!infoTarget.value) return;
+      // 异步回来时用户可能已经关了弹窗或换了对象，只认还开着且目标没变的那一次。
+      if (seq !== infoSeq || !infoTarget.value || infoTarget.value !== current.path) return;
       if (!result.ok) {
         infoError.value = result.error;
         return;
@@ -448,14 +514,17 @@ function showFileInfo(): void {
       info.value = result;
     })
     .catch(() => {
-      if (infoTarget.value) infoError.value = '读取不到文件信息';
+      if (seq !== infoSeq || infoTarget.value !== current.path) return;
+      infoError.value = '读取不到文件信息';
     })
     .finally(() => {
-      infoBusy.value = false;
+      // 仅当这次请求仍是当前请求时才收 busy，避免过期请求把新请求的「读取中…」提前收掉。
+      if (seq === infoSeq) infoBusy.value = false;
     });
 }
 
 function closeFileInfo(): void {
+  infoSeq += 1;
   infoTarget.value = '';
   info.value = null;
   infoError.value = '';
@@ -463,16 +532,7 @@ function closeFileInfo(): void {
 }
 
 /** 新建文档：输入框挂在目标目录的「未命名.md」行上，按目录路径加前缀，只渲染在树顶。 */
-const CREATE_KEY_PREFIX = 'new:';
 const NEW_DOC_DEFAULT_NAME = '未命名.md';
-
-function createKeyOf(dir: string): string {
-  return `${CREATE_KEY_PREFIX}${dir}`;
-}
-
-function dirOfCreateKey(key: string): string {
-  return key.startsWith(CREATE_KEY_PREFIX) ? key.slice(CREATE_KEY_PREFIX) : '';
-}
 
 /** 正在新建的目录路径（行渲染在它最上面）；空串表示当前没有在创建。 */
 const creatingPath = ref('');
@@ -500,12 +560,7 @@ function cancelCreate(): void {
   createError.value = '';
 }
 
-async function retryCreate(): Promise<void> {
-  if (!creatingPath.value) return;
-  await focusCreateInput();
-}
-
-/** 在目标目录顶部进入新建：目标不在当前树里就先展开/挪根，再聚焦输入框。 */
+/** 在目标目录顶部进入新建：目标不在当前树里就先挪根/展开到它，再聚焦输入框。 */
 async function beginCreateInDir(dir: string): Promise<void> {
   const target = dir.trim();
   if (!target) return;
@@ -515,12 +570,27 @@ async function beginCreateInDir(dir: string): Promise<void> {
   creatingPath.value = target;
   createDraft.value = NEW_DOC_DEFAULT_NAME;
   createError.value = '';
-  if (!root.value || !isPathUnderRoot(root.value, target)) {
+  if (!root.value) {
+    // 树还没根（初始化中）：直接把目标当根，根到了输入框就在顶部。
+    await applyRoot(target);
+  } else if (!isPathUnderRoot(root.value, target)) {
+    // 目标在当前树之外：挪根到目标目录，输入框渲染在根顶部。
     await applyRoot(target);
   } else {
+    // 目标就在当前树里：连目标自身一起展开（祖先链 + 目标目录），再聚焦。
     for (const ancestor of ancestorDirs(root.value, target)) {
       expanded[ancestor] = true;
       if (cache[ancestor] === undefined) await fetchDir(ancestor);
+    }
+    expanded[target] = true;
+    if (cache[target] === undefined) {
+      const page = await fetchDir(target);
+      // 目标读不出来（已删除/无权限）：不要假装能新建，给出可读错误并收掉输入框。
+      if (page.error) {
+        createError.value = page.error;
+        await focusCreateInput();
+        return;
+      }
     }
   }
   await focusCreateInput();
@@ -562,10 +632,11 @@ async function commitCreate(): Promise<void> {
 }
 
 function onDocPointerDown(ev: MouseEvent): void {
+  // 只收起浮层，不取消重命名：改名输入框失焦由 blur 提交，点击别处即提交。
+  // 取消只走 Esc（见 onDocKeyDown）。
   const target = ev.target;
   if (target instanceof Node && document.querySelector('.tree-menu')?.contains(target)) return;
   closeMenu();
-  cancelRename();
 }
 function onDocKeyDown(ev: KeyboardEvent): void {
   if (ev.key !== 'Escape') return;
@@ -627,7 +698,6 @@ defineExpose({
   beginCreateInDir,
   createInRoot,
   cancelCreate,
-  retryCreate,
   infoState: () => ({ target: infoTarget.value, info: info.value, busy: infoBusy.value, error: infoError.value }),
 });
 
@@ -659,14 +729,6 @@ watch(
 watch(renamingPath, (path) => {
   if (path) void focusRenameInput();
 });
-
-// 树根被用户或系统换掉时，进行中的新建输入框就不在界面上了，收掉状态避免回写错位置。
-// 注意：不能用 watch(root)——打开右键重命名会先 openFileMenu 再 closeMenu，
-// 测试环境里 document 事件与 Vue 微任务交错时 root 的相邻 watch 可能被误判触发，
-// 把 renamingPath 一起清掉。改成显式在“树根确实要变”的各个入口里取消新建。
-// watch(root, () => {
-//   if (creatingPath.value) cancelCreate();
-// });
 
 onMounted(() => {
   document.addEventListener('mousedown', onDocPointerDown);

@@ -43,7 +43,7 @@
     <ul v-if="entry.kind === 'dir' && open" class="tree-children" role="group">
       <li
         v-if="isCreating"
-        class="tree-row tree-create-row"
+        class="tree-create-row"
         role="treeitem"
         :style="{ paddingLeft: 8 + depth * 14 + 'px' }"
         @keydown.enter.prevent="onCommitCreate"
