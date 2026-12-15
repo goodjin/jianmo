@@ -3,18 +3,43 @@
     <template v-if="!collapsed">
       <div v-if="root" class="file-root" :title="root">{{ rootName }}</div>
       <div v-if="rootBusy" class="file-empty">加载中…</div>
-      <div v-else-if="rootErr" class="file-empty">{{ rootErr }}</div>
-      <div v-else class="tree-scroll">
-        <ul class="tree" role="tree" aria-label="文件">
-          <FileTreeNode
-            v-for="entry in rootEntries"
-            :key="entry.path"
-            :entry="entry"
-            :depth="0"
-          />
-          <li v-if="rootEntries.length === 0" class="tree-note">没有可打开的文档</li>
-        </ul>
-      </div>
+      <template v-else>
+        <div v-if="rootErr" class="file-empty">{{ rootErr }}</div>
+        <p v-if="createNotice" class="tree-notice">{{ createNotice }}</p>
+        <div class="tree-scroll">
+          <ul class="tree" role="tree" aria-label="文件">
+            <li
+              v-if="creatingPath && creatingPath === root"
+              class="tree-create-row"
+              role="treeitem"
+              @keydown.enter.prevent="commitCreate"
+              @keydown.esc.prevent="cancelCreate"
+            >
+              <span class="tree-create-slot" aria-hidden="true"></span>
+              <input
+                v-model="createDraft"
+                class="tree-create-input"
+                type="text"
+                spellcheck="false"
+                autocomplete="off"
+                aria-label="新建文档名称"
+                @keydown.enter.prevent="commitCreate"
+                @keydown.esc.prevent="cancelCreate"
+                @mousedown.stop
+              />
+              <p v-if="createError" class="tree-create-error">{{ createError }}</p>
+            </li>
+            <FileTreeNode
+              v-for="entry in rootEntries"
+              :key="entry.path"
+              :entry="entry"
+              :depth="0"
+              :show-hidden="showHidden"
+            />
+            <li v-if="rootEntries.length === 0 && !creatingPath" class="tree-note">没有可打开的文档</li>
+          </ul>
+        </div>
+      </template>
     </template>
     <Teleport to="body">
       <div
@@ -27,11 +52,12 @@
         @contextmenu.prevent
       >
         <template v-if="!menu.confirming">
-          <button type="button" role="menuitem" @click="beginRename">重命名</button>
-          <button type="button" role="menuitem" @click="revealInFinder">在 Finder 打开</button>
-          <button type="button" role="menuitem" @click="copyFullPath">复制全路径</button>
-          <button type="button" role="menuitem" @click="copyFileName">复制文件名</button>
-          <button type="button" role="menuitem" class="tree-menu-danger" @click="askTrash">删除</button>
+          <button type="button" role="menuitem" @click="copyFileName">复制{{ menu.kind === 'dir' ? '文件夹名' : '文件名' }}</button>
+          <button type="button" role="menuitem" @click="copyFullPath">复制{{ menu.kind === 'dir' ? '文件夹路径' : '文件路径' }}</button>
+          <button type="button" role="menuitem" @click="beginRename">重命名{{ menu.kind === 'dir' ? '文件夹' : '文件' }}</button>
+          <button type="button" role="menuitem" @click="revealInFinder">打开所在文件夹</button>
+          <button type="button" role="menuitem" @click="showFileInfo">查看文件信息</button>
+          <button type="button" role="menuitem" class="tree-menu-danger" @click="askTrash">删除{{ menu.kind === 'dir' ? '文件夹' : '文件' }}</button>
         </template>
         <template v-else>
           <p class="tree-menu-confirm">要把{{ menu.kind === 'dir' ? '文件夹' : '文件' }}「{{ menu.name }}」移到废纸篓吗？</p>
@@ -47,6 +73,13 @@
         </template>
       </div>
     </Teleport>
+    <FileInfoDialog
+      :target="infoTarget"
+      :info="info"
+      :busy="infoBusy"
+      :error="infoError"
+      @close="closeFileInfo"
+    />
   </aside>
 </template>
 
@@ -67,6 +100,10 @@ import FileTreeNode from './FileTreeNode.vue';
 import { FileTreeKey, type FileTreeContext } from './fileTreeContext';
 import { parseRenameResult, planRename } from '../electron/fileRename';
 import { parseTrashResult } from '../electron/trashFile';
+import { parseFileInfoResult } from './fileInfo';
+import { parseNewDocument } from './newDocument';
+import { planNewDocument } from '../electron/newDocument';
+import FileInfoDialog from './FileInfoDialog.vue';
 
 const props = defineProps<{ collapsed: boolean; activePath: string; showHidden?: boolean }>();
 const emit = defineEmits<{
@@ -104,6 +141,13 @@ const renameDraft = ref('');
 const renameError = ref('');
 let ignoreRenameBlur = false;
 let renameBusy = false;
+/** 文件信息小弹窗：点「查看文件信息」后打开，展示名称/路径/类型/大小/修改时间。 */
+const infoTarget = ref('');
+const info = ref<FileInfoResult | null>(null);
+const infoBusy = ref(false);
+const infoError = ref('');
+/** 请求序号：异步回来时只认还开着且目标没变的那一次，过期的回包（含错误与 finally）一律丢弃。 */
+let infoSeq = 0;
 
 function clearTree(): void {
   for (const key of Object.keys(expanded)) delete expanded[key];
@@ -161,14 +205,20 @@ async function reveal(filePath: string): Promise<void> {
   }
 }
 
-async function applyRoot(next: string): Promise<void> {
+async function applyRoot(next: string, keepCreate = false): Promise<void> {
   const changed = next !== root.value;
   root.value = next;
   if (!next) {
     clearTree();
+    if (!keepCreate) cancelCreate();
     return;
   }
-  if (changed) clearTree();
+  if (changed) {
+    // 树根真的要变了：进行中的新建输入框就不在界面上了，先收掉，避免回写错位置。
+    // beginCreateInDir 自己管创建状态（切根成功后才设置），这里默认收掉。
+    if (!keepCreate) cancelCreate();
+    clearTree();
+  }
   await fetchDir(next);
   await reveal(props.activePath);
 }
@@ -231,6 +281,7 @@ async function onRefresh(): Promise<void> {
 }
 
 function toggleDir(dir: string): void {
+  createNotice.value = '';
   if (expanded[dir]) {
     expanded[dir] = false;
     return;
@@ -240,6 +291,7 @@ function toggleDir(dir: string): void {
 }
 
 async function openFile(file: string): Promise<void> {
+  createNotice.value = '';
   const opened = await electronApp()?.openPath?.(file);
   if (opened) return;
   const parent = parentDir(file);
@@ -314,6 +366,7 @@ function beginRename(): void {
   renamingPath.value = current.path;
   renameDraft.value = current.name;
   renameError.value = '';
+  void focusRenameInput();
 }
 
 function cancelRename(): void {
@@ -335,8 +388,7 @@ async function focusRenameInput(): Promise<void> {
 
 async function commitRename(): Promise<void> {
   if (ignoreRenameBlur || renameBusy || !renamingPath.value) return;
-  const from = renamingPath.value;
-  const name = renameDraft.value;
+  const from = renamingPath.value;  const name = renameDraft.value;
   const plan = planRename(from, name, () => false);
   if (!plan.ok) {
     renameError.value = plan.error;
@@ -388,16 +440,203 @@ function revealInFinder(): void {
   void electronApp()?.revealInFolder?.(target);
 }
 
+function showFileInfo(): void {
+  const current = menu.value;
+  if (!current) return;
+  closeMenu();
+  infoTarget.value = current.path;
+  info.value = null;
+  infoError.value = '';
+  infoBusy.value = true;
+  const seq = ++infoSeq;
+  const api = electronApp();
+  if (!api?.fileInfo) {
+    // 桥接没暴露 fileInfo（老宿主）：不要永远停在「读取中…」，给一句能显示的说明。
+    infoBusy.value = false;
+    infoError.value = '当前版本不支持查看文件信息';
+    return;
+  }
+  api.fileInfo(current.path)
+    .then((raw) => {
+      const result = parseFileInfoResult(raw);
+      // 异步回来时用户可能已经关了弹窗或换了对象，只认还开着且目标没变的那一次。
+      if (seq !== infoSeq || !infoTarget.value || infoTarget.value !== current.path) return;
+      if (!result.ok) {
+        infoError.value = result.error;
+        return;
+      }
+      info.value = result;
+    })
+    .catch(() => {
+      if (seq !== infoSeq || infoTarget.value !== current.path) return;
+      infoError.value = '读取不到文件信息';
+    })
+    .finally(() => {
+      // 仅当这次请求仍是当前请求时才收 busy，避免过期请求把新请求的「读取中…」提前收掉。
+      if (seq === infoSeq) infoBusy.value = false;
+    });
+}
+
+function closeFileInfo(): void {
+  infoSeq += 1;
+  infoTarget.value = '';
+  info.value = null;
+  infoError.value = '';
+  infoBusy.value = false;
+}
+
+/** 新建文档：输入框挂在目标目录的「未命名.md」行上，按目录路径加前缀，只渲染在树顶。 */
+const NEW_DOC_DEFAULT_NAME = '未命名.md';
+
+/** 正在新建的目录路径（行渲染在它最上面）；空串表示当前没有在创建。 */
+const creatingPath = ref('');
+const createDraft = ref('');
+const createError = ref('');
+/** 新建流程里需要让用户在树区域看见的提示（目标读不出/已消失等），不依赖输入框是否渲染。 */
+const createNotice = ref('');
+let createBusy = false;
+
+function selectStem(): void {
+  const input = document.querySelector<HTMLInputElement>('.file-tree .tree-create-input');
+  if (!input) return;
+  input.focus();
+  const dot = input.value.lastIndexOf('.');
+  input.setSelectionRange(0, dot > 0 ? dot : input.value.length);
+}
+
+async function focusCreateInput(): Promise<void> {
+  await nextTick();
+  selectStem();
+}
+
+function cancelCreate(): void {
+  if (!creatingPath.value) return;
+  creatingPath.value = '';
+  createDraft.value = '';
+  createError.value = '';
+  createNotice.value = '';
+}
+
+/** 在目标目录顶部进入新建：先挪根/展开到目标，成功后才落输入框，失败只给可见提示。 */
+async function beginCreateInDir(dir: string): Promise<void> {
+  const target = dir.trim();
+  if (!target) return;
+  cancelRename();
+  closeMenu();
+  closeFileInfo();
+  createNotice.value = '';
+
+  if (!root.value) {
+    // 树还没根（初始化中）：直接把目标当根，根建好后再落输入框。
+    await applyRoot(target, true);
+    if (rootErr.value) {
+      // 根读取失败时错误已在 rootErr 区域显示，不再重复塞到 createNotice。
+      return;
+    }
+  } else if (!isPathUnderRoot(root.value, target)) {
+    // 目标在当前树之外：挪根到目标目录，根切好后再落输入框。
+    await applyRoot(target, true);
+    if (rootErr.value) {
+      // 同上：错误已在 rootErr 区域可见，不再重复。
+      return;
+    }
+  } else {
+    // 目标就在当前树里：连目标自身一起展开（祖先链 + 目标目录）。
+    for (const ancestor of ancestorDirs(root.value, target)) {
+      expanded[ancestor] = true;
+      if (cache[ancestor] === undefined) {
+        const page = await fetchDir(ancestor);
+        if (page.error) {
+          cancelCreate();
+          createNotice.value = page.error;
+          return;
+        }
+      }
+    }
+    expanded[target] = true;
+    if (cache[target] === undefined) {
+      const page = await fetchDir(target);
+      // 目标读不出来（已删除/无权限）：不要假装能新建，清理状态并给出可见错误。
+      if (page.error) {
+        cancelCreate();
+        createNotice.value = page.error;
+        return;
+      }
+    }
+  }
+
+  // 一切就绪才落输入框，避免被中途的切根清掉。
+  creatingPath.value = target;
+  createDraft.value = NEW_DOC_DEFAULT_NAME;
+  createError.value = '';
+  createNotice.value = '';
+  await focusCreateInput();
+}
+
+function createInRoot(): void {
+  void beginCreateInDir(root.value);
+}
+
+async function commitCreate(): Promise<void> {
+  if (createBusy || !creatingPath.value) return;
+  const dir = creatingPath.value;
+  const name = createDraft.value;
+  const plan = planNewDocument(dir, name);
+  if (!plan.ok) {
+    createError.value = plan.error;
+    await focusCreateInput();
+    return;
+  }
+  createBusy = true;
+  try {
+    const result = parseNewDocument(await electronApp()?.newDocument?.(dir, name));
+    if (!creatingPath.value || creatingPath.value !== dir) return;
+    if (!result.ok) {
+      createError.value = result.error;
+      await focusCreateInput();
+      return;
+    }
+    creatingPath.value = '';
+    createDraft.value = '';
+    createError.value = '';
+    forgetPath(plan.path);
+    const parent = parentDir(plan.path);
+    if (parent) await fetchDir(parent);
+    await openFile(plan.path);
+  } finally {
+    createBusy = false;
+  }
+}
+
 function onDocPointerDown(ev: MouseEvent): void {
+  // 只收起浮层，不取消重命名：改名输入框失焦由 blur 提交，点击别处即提交。
+  // 取消只走 Esc（见 onDocKeyDown）。
   const target = ev.target;
   if (target instanceof Node && document.querySelector('.tree-menu')?.contains(target)) return;
   closeMenu();
 }
-
 function onDocKeyDown(ev: KeyboardEvent): void {
   if (ev.key !== 'Escape') return;
-  closeMenu();
-  cancelRename();
+  // Esc 一次只关一层：菜单开着时只关菜单，不连带取消正在输入的重命名/新建/信息弹窗。
+  if (menu.value) {
+    closeMenu();
+    return;
+  }
+  // 没有菜单时，按优先级取消一个浮层：重命名 > 新建 > 信息弹窗。
+  if (renamingPath.value) {
+    cancelRename();
+    return;
+  }
+  if (creatingPath.value) {
+    cancelCreate();
+    return;
+  }
+  if (infoTarget.value) {
+    closeFileInfo();
+    return;
+  }
+  // 没有其它浮层时，Esc 清掉新建流程的提示（目录读不出/已消失），避免只能靠再次触发才消失。
+  if (createNotice.value) createNotice.value = '';
 }
 
 const ctx: FileTreeContext = {
@@ -417,6 +656,12 @@ const ctx: FileTreeContext = {
   },
   commitRename: () => void commitRename(),
   cancelRename,
+  creatingPath,
+  createDraft,
+  createError,
+  beginCreateInDir,
+  commitCreate: () => void commitCreate(),
+  cancelCreate,
 };
 provide(FileTreeKey, ctx);
 
@@ -431,7 +676,14 @@ watch(
   { immediate: true }
 );
 
-defineExpose({ goUp, refresh: onRefresh });
+defineExpose({
+  goUp,
+  refresh: onRefresh,
+  beginCreateInDir,
+  createInRoot,
+  cancelCreate,
+  infoState: () => ({ target: infoTarget.value, info: info.value, busy: infoBusy.value, error: infoError.value }),
+});
 
 watch(
   () => props.activePath,
@@ -478,6 +730,7 @@ onUnmounted(() => {
   document.removeEventListener('keydown', onDocKeyDown);
   stopRootWatch?.();
   stopRootWatch = undefined;
+  closeFileInfo();
 });
 </script>
 
@@ -509,6 +762,16 @@ onUnmounted(() => {
   color: var(--markly-textSecondary, #57606a);
   font-size: 12px;
   line-height: 1.5;
+}
+.tree-notice {
+  margin: 6px 8px 0;
+  padding: 6px 8px;
+  border: 1px solid var(--markly-error-border, rgba(207, 34, 46, 0.35));
+  border-radius: 6px;
+  background: var(--markly-error-bg, rgba(207, 34, 46, 0.08));
+  color: var(--markly-error, #cf222e);
+  font-size: 12px;
+  line-height: 1.45;
 }
 .tree-scroll {
   /* 只在文件树里滚。名字超出用省略号，不要再出一条横条和正文连成一条。 */
@@ -578,5 +841,37 @@ onUnmounted(() => {
 .tree-menu-error {
   color: var(--markly-error, #cf222e);
   padding-top: 0;
+}
+.tree-create-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+.tree-create-slot {
+  width: 16px;
+  flex: 0 0 16px;
+}
+.tree-create-input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 2px 4px;
+  border: 1px solid var(--app-accent, #0969da);
+  border-radius: var(--app-radius-sm);
+  background: var(--markly-background, #fff);
+  color: var(--markly-text, #24292e);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.tree-create-error {
+  flex: 1 0 100%;
+  margin: 2px 0 0;
+  padding: 0 4px;
+  color: var(--markly-error, #cf222e);
+  font-size: 11px;
+  line-height: 1.4;
 }
 </style>

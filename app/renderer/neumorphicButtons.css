@@ -1,9 +1,9 @@
 /**
- * 桌面壳层拟物（neumorphic）按钮：统一凸起阴影 + 按下凹陷再弹起。
+ * 桌面壳层拟物（neumorphic）按钮：凸起阴影 + 按下换成内阴影，只改颜色和阴影，不位移。
  * 挂在 main.ts，覆盖工具栏 / 设置 / 最近打开 / 标签栏等所有壳层按钮。
  * 选择器用 `.markly-app button.xxx`，压过 Vue scoped 的 `.xxx[data-v-…]`。
  * 菜单行、文件树行保留扁平外观，只加按下反馈，避免密排列表被阴影撑乱。
- * 系统「减少动效」时关掉位移与阴影过渡。
+ * 系统「减少动效」时关掉阴影过渡。
  */
 
 .markly-app {
@@ -44,7 +44,6 @@ html[data-theme='dark'] .markly-app {
   background: var(--markly-surface, #f6f8fa);
   box-shadow: var(--neo-raised);
   transition:
-    transform var(--neo-press-ms) ease-out,
     box-shadow var(--neo-press-ms) ease-out,
     background-color var(--neo-press-ms) ease-out,
     border-color var(--neo-press-ms) ease-out,
@@ -81,12 +80,11 @@ html[data-theme='dark'] .markly-app {
 .markly-app button.font-picker-button:active,
 .markly-app button.theme-card:active,
 .markly-app button.tab-actions:active {
-  transform: translateY(1px);
   box-shadow: var(--neo-pressed);
   background: var(--markly-surfaceHover, #eaeef2);
 }
 
-/* 打开是左右拼缝：只凹陷，不位移，避免接缝裂开。 */
+/* 打开是左右拼缝：按下也只换底色与内阴影，不位移，避免接缝裂开。 */
 .markly-app button.chrome-btn.open-main:active,
 .markly-app button.chrome-btn.open-caret:active {
   transform: none;
@@ -152,7 +150,7 @@ html[data-theme='dark'] .markly-app {
   outline-offset: 2px;
 }
 
-/* 扁平菜单 / 列表行：只加按下凹陷与轻下沉。 */
+/* 扁平菜单 / 列表行：只加按下凹陷与底色变化，不位移。 */
 .markly-app button.action-item,
 .markly-app button.font-option,
 .markly-app .tree-menu button,
@@ -163,7 +161,6 @@ html[data-theme='dark'] .markly-app {
 .markly-app button.doc-outline-row,
 .markly-app button.welcome-link {
   transition:
-    transform var(--neo-press-ms) ease-out,
     box-shadow var(--neo-press-ms) ease-out,
     background-color var(--neo-press-ms) ease-out,
     color var(--neo-press-ms) ease-out,
@@ -179,7 +176,6 @@ html[data-theme='dark'] .markly-app {
 .markly-app button.tab-close:active,
 .markly-app button.doc-outline-row:active,
 .markly-app button.welcome-link:active {
-  transform: translateY(1px);
   box-shadow: var(--neo-pressed);
 }
 
@@ -231,36 +227,6 @@ html[data-theme='dark'] .markly-app {
   .markly-app button.tab-close:active,
   .markly-app button.doc-outline-row:active,
   .markly-app button.welcome-link:active {
-    transform: none;
-  }
-}
-
-
-/* 专注阅读：顶栏导航改扁平透明，去掉双阴影叠水波的吵闹感 */
-.markly-app.focus-reading button.chrome-btn.reading-flat,
-.markly-app.focus-reading button.chrome-btn.tab-actions.reading-flat {
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
-  transition: background-color 120ms ease-out, color 120ms ease-out;
-}
-.markly-app.focus-reading button.chrome-btn.reading-flat:hover:not(:disabled),
-.markly-app.focus-reading button.chrome-btn.tab-actions.reading-flat:hover {
-  background: color-mix(in srgb, var(--markly-primary, #0969da) 12%, transparent);
-  box-shadow: none;
-}
-.markly-app.focus-reading button.chrome-btn.reading-flat:active:not(:disabled),
-.markly-app.focus-reading button.chrome-btn.tab-actions.reading-flat:active {
-  transform: none;
-  box-shadow: none;
-}
-.markly-app.focus-reading button.chrome-btn.reading-flat.active {
-  background: color-mix(in srgb, var(--markly-primary, #0969da) 16%, transparent);
-  box-shadow: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  .markly-app.focus-reading button.chrome-btn.reading-flat,
-  .markly-app.focus-reading button.chrome-btn.tab-actions.reading-flat {
-    transition: none;
+    box-shadow: var(--neo-pressed);
   }
 }

@@ -63,6 +63,9 @@ import { resolveFileTreeRoot } from './fileTreeModel';
 import { openDialogProperties, splitOpenSelection } from './openSelection';
 import { applyFileRename, destinationTaken } from './fileRename';
 import { planTrash } from './trashFile';
+import { fileInfoError, shapeFileInfo } from './fileInfo';
+import { planNewDocument } from './newDocument';
+import { createEmptyFile, ensureDirectoryExists } from './createEmptyFile';
 import {
   BLANK_TAB_TITLE,
   adoptDiskContent,
@@ -1233,6 +1236,37 @@ app.whenReady().then(() => {
   ipcMain.handle('app:trash-file', (_e, filePath: unknown) =>
     trashOpenedFile(typeof filePath === 'string' ? filePath : '')
   );
+  ipcMain.handle('app:file-info', (_e, filePath: unknown) => {
+    const target = typeof filePath === 'string' ? filePath.trim() : '';
+    if (!target) return { ok: false, path: '', error: '没有要查看的项目' };
+    const resolved = path.resolve(target);
+    try {
+      const stat = fs.statSync(resolved);
+      return shapeFileInfo({
+        path: resolved,
+        isDirectory: stat.isDirectory(),
+        size: stat.isFile() ? stat.size : undefined,
+        mtimeMs: stat.mtimeMs,
+      });
+    } catch (error) {
+      console.warn('[markly] 读取文件信息失败', { file: resolved, error });
+      return { ok: false, path: resolved, error: fileInfoError(error, resolved) };
+    }
+  });
+  ipcMain.handle('app:new-document', (_e, payload: unknown) => {
+    const obj = payload && typeof payload === 'object' ? (payload as { dir?: unknown; name?: unknown }) : {};
+    const dir = typeof obj.dir === 'string' ? obj.dir : '';
+    const name = typeof obj.name === 'string' ? obj.name : '';
+    const plan = planNewDocument(dir, name);
+    if (!plan.ok) return { ok: false, path: '', error: plan.error };
+    // 目标目录必须已存在且是文件夹，不 mkdir（避免静默重建已删除目录）。
+    const dirCheck = ensureDirectoryExists(dir);
+    if (!dirCheck.ok) return { ok: false, path: '', error: dirCheck.error };
+    // 原子创建：同名（含大小写差异）由文件系统判定，绝不覆盖任何已有文件。
+    const created = createEmptyFile(plan.path);
+    if (!created.ok) return { ok: false, path: '', error: created.error };
+    return { ok: true, path: created.path, error: '' };
+  });
   ipcMain.handle('app:file-tree:list', (_e, dir: unknown, showHidden: unknown) => {
     // 目录树从文件系统根铺开，不再限制在曾经选过的文件夹里。
     const target = typeof dir === 'string' ? dir.trim() : '';

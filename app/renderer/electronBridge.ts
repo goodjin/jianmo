@@ -45,6 +45,8 @@ export interface ElectronAppBridge {
   revealInFolder?: (filePath: string) => Promise<boolean>;
   renameFile?: (from: string, name: string) => Promise<unknown>;
   trashFile?: (filePath: string) => Promise<unknown>;
+  newDocument?: (dir: string, name: string) => Promise<unknown>;
+  fileInfo?: (filePath: string) => Promise<unknown>;
   onFileTreeRoot?: (handler: (root: string) => void) => () => void;
   tabsState?: () => unknown;
   newTab?: () => Promise<unknown>;

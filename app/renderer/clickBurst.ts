@@ -2,8 +2,8 @@
  * 桌面壳层按钮被点下时，从按钮中心荡开两圈水波。
  * 圈先快后慢，外圈贴着按钮较短的一边。
  * 看得见的是一道水脊：外缘暗，往里是水色，脊上一条窄亮，内侧再暗一点。
- * 同一圈波会把按钮上的字轻轻推一下，再拉回来。
  * 画在 body 上，按按钮圆角裁住。文件列表和右键菜单不跟。
+ * 只画水波本身，不给按钮套位移滤镜——按下时的晃动感由 neumorphicButtons.css 的内阴影承担。
  * 系统开了「减少动效」就不播。
  */
 
@@ -14,7 +14,6 @@ export const RIPPLE_MS = 1440;
 
 /**
  * 跟圆的 CSS 缓动同一条。前半段已经走出大半，后半段才慢慢贴到边上。
- * 水波推字也用这条，字才和看得见的圈一起走。
  */
 export const RIPPLE_EASE = { x1: 0.22, y1: 0.68, x2: 0.2, y2: 1 } as const;
 
@@ -26,12 +25,6 @@ export const RIPPLE_WAVES = [
 
 /** 最后一圈走完才卸掉。 */
 export const CLICK_BURST_MS = RIPPLE_WAVES[RIPPLE_WAVES.length - 1].delay + RIPPLE_MS;
-
-/** 波峰把字推开的像素。再大笔画会裂成两层，再小看不出在晃。 */
-export const INK_CREST_PX = 4;
-
-/** 波有多宽，按按钮较短一边的半径来量。太窄的话，相邻像素被拉开，字会裂开。 */
-export const INK_WAVE_WIDTH = 1.35;
 
 /** 描边画在半径两侧。半径收进这一截，整条细线才落在按钮里面。 */
 export const RIPPLE_EDGE_PAD = 1.4;
@@ -88,9 +81,7 @@ export type BurstKind = 'rich' | 'plain';
 export const clickBursts = ref<BurstSpec[]>([]);
 
 const timers = new Set<number>();
-const inkJobs = new Map<HTMLButtonElement, { stop: () => void }>();
 let nextId = 1;
-let inkSeq = 1;
 
 export function prefersReducedMotion(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
@@ -115,12 +106,7 @@ export function placeRipple(box: ButtonBox, _x = 0, _y = 0): { x: number; y: num
   };
 }
 
-/** 整段里波有多强。开头和结尾是 0，字不会停在歪的位置。 */
-export function inkAmplitude(phase: number): number {
-  if (phase <= 0 || phase >= 1) return 0;
-  return Math.sin(Math.PI * phase);
-}
-
+/** 三次贝塞尔：把时间 0~1 换成缓动曲线上的位置。 */
 function unitBezier(u: number, p1: number, p2: number): number {
   const c = 3 * p1;
   const b = 3 * (p2 - p1) - c;
@@ -276,76 +262,6 @@ export function paintRidgeImage(
   }
 }
 
-/**
- * 距离按按钮较短一边的半径来量，1 是按钮边。
- * 正数把这一点往外推，负数往里拉。波峰在环的外侧，波谷在内侧。
- */
-export function inkWave(dist: number, phase: number): number {
-  const ring = 0.12 + clamp(phase, 0, 1) * 0.98;
-  const delta = dist - ring;
-  const width = INK_WAVE_WIDTH;
-  const envelope = Math.exp(-(delta * delta) / (2 * width * width));
-  return envelope * Math.sin((delta / width) * Math.PI);
-}
-
-/**
- * bx、by 是按钮自己的坐标，0 到 1。
- * 返回这一刻该点被推开的比例，大约 -1 到 1。
- */
-export function inkShift(
-  bx: number,
-  by: number,
-  phase: number,
-  width: number,
-  height: number,
-): { x: number; y: number } {
-  const dx = (bx - 0.5) * width;
-  const dy = (by - 0.5) * height;
-  const distPx = Math.hypot(dx, dy);
-  if (distPx < 0.5 || width < 2 || height < 2) return { x: 0, y: 0 };
-  const radius = Math.min(width, height) / 2;
-  const push = inkWave(distPx / radius, phase) * inkAmplitude(phase);
-  return { x: (dx / distPx) * push, y: (dy / distPx) * push };
-}
-
-/** 滤镜区域比按钮大一圈，贴图要按同一块铺，圆心才在按钮中心。 */
-const FILTER_X = -0.25;
-const FILTER_Y = -0.4;
-const FILTER_W = 1.5;
-const FILTER_H = 1.8;
-const INK_MAP_SIZE = 128;
-const SVG_NS = 'http://www.w3.org/2000/svg';
-const XLINK_NS = 'http://www.w3.org/1999/xlink';
-
-function clampByte(value: number): number {
-  return Math.max(0, Math.min(255, Math.round(value)));
-}
-
-/** 红是左右，绿是上下，128 表示不动。 */
-export function paintInkMap(
-  data: Uint8ClampedArray,
-  size: number,
-  phase: number,
-  width: number,
-  height: number,
-): void {
-  if (size < 2 || data.length < size * size * 4) return;
-  for (let y = 0; y < size; y++) {
-    const v = y / (size - 1);
-    const by = FILTER_Y + v * FILTER_H;
-    for (let x = 0; x < size; x++) {
-      const u = x / (size - 1);
-      const bx = FILTER_X + u * FILTER_W;
-      const shift = inkShift(bx, by, phase, width, height);
-      const i = (y * size + x) * 4;
-      data[i] = clampByte(128 + shift.x * 127);
-      data[i + 1] = clampByte(128 + shift.y * 127);
-      data[i + 2] = 128;
-      data[i + 3] = 255;
-    }
-  }
-}
-
 function clipOf(button: HTMLButtonElement): RippleClip {
   const rect = button.getBoundingClientRect();
   let radius = '0px';
@@ -378,112 +294,7 @@ function buttonFromTarget(target: EventTarget | null): HTMLButtonElement | null 
 export function clearClickBursts(): void {
   for (const timer of timers) window.clearTimeout(timer);
   timers.clear();
-  const jobs = [...inkJobs.values()];
-  inkJobs.clear();
-  for (const job of jobs) job.stop();
   clickBursts.value = [];
-}
-
-/**
- * 在按钮自己身上贴一层水波，字会被波峰往外推、波谷拉回来。
- * 圆心是按钮中心。画布不可用时不加滤镜。播完一定卸掉。
- */
-export function beginInkRipple(button: HTMLButtonElement): void {
-  if (prefersReducedMotion() || !button.isConnected) return;
-  const previous = inkJobs.get(button);
-  if (previous) previous.stop();
-
-  const rect = button.getBoundingClientRect();
-  if (rect.width < 2 || rect.height < 2) return;
-
-  const jsdom = typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent);
-  const canvas = document.createElement('canvas');
-  canvas.width = INK_MAP_SIZE;
-  canvas.height = INK_MAP_SIZE;
-  let ctx: CanvasRenderingContext2D | null = null;
-  if (!jsdom) {
-    try {
-      ctx = canvas.getContext('2d');
-    } catch {
-      ctx = null;
-    }
-  }
-  if (!ctx) return;
-
-  let image: ImageData;
-  try {
-    image = ctx.createImageData(INK_MAP_SIZE, INK_MAP_SIZE);
-  } catch {
-    return;
-  }
-
-  const id = `markly-ink-${inkSeq++}`;
-  const previousFilter = button.style.filter;
-  const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('class', 'markly-ink-defs');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.style.position = 'absolute';
-  svg.style.width = '0';
-  svg.style.height = '0';
-  svg.style.pointerEvents = 'none';
-  const filter = document.createElementNS(SVG_NS, 'filter');
-  filter.setAttribute('id', id);
-  filter.setAttribute('x', '-25%');
-  filter.setAttribute('y', '-40%');
-  filter.setAttribute('width', '150%');
-  filter.setAttribute('height', '180%');
-  filter.setAttribute('color-interpolation-filters', 'sRGB');
-  const feImage = document.createElementNS(SVG_NS, 'feImage');
-  feImage.setAttribute('result', 'map');
-  feImage.setAttribute('preserveAspectRatio', 'none');
-  feImage.setAttribute('x', '0');
-  feImage.setAttribute('y', '0');
-  feImage.setAttribute('width', '100%');
-  feImage.setAttribute('height', '100%');
-  const feDisp = document.createElementNS(SVG_NS, 'feDisplacementMap');
-  feDisp.setAttribute('in', 'SourceGraphic');
-  feDisp.setAttribute('in2', 'map');
-  feDisp.setAttribute('xChannelSelector', 'R');
-  feDisp.setAttribute('yChannelSelector', 'G');
-  feDisp.setAttribute('scale', String(INK_CREST_PX));
-  filter.append(feImage, feDisp);
-  svg.append(filter);
-  document.body.append(svg);
-
-  button.style.filter = previousFilter ? `${previousFilter} url(#${id})` : `url(#${id})`;
-  let frame = 0;
-  let stopped = false;
-  const finish = () => {
-    if (stopped) return;
-    stopped = true;
-    if (frame) window.cancelAnimationFrame(frame);
-    inkJobs.delete(button);
-    if (button.style.filter.includes(id)) button.style.filter = previousFilter;
-    svg.remove();
-  };
-  inkJobs.set(button, { stop: finish });
-
-  const start = performance.now();
-  const tick = (now: number) => {
-    if (stopped) return;
-    const phase = rippleEase((now - start) / RIPPLE_MS);
-    if (phase >= 1) {
-      finish();
-      return;
-    }
-    try {
-      paintInkMap(image.data, INK_MAP_SIZE, phase, rect.width, rect.height);
-      ctx.putImageData(image, 0, 0);
-      const url = canvas.toDataURL();
-      feImage.setAttribute('href', url);
-      feImage.setAttributeNS(XLINK_NS, 'href', url);
-    } catch {
-      finish();
-      return;
-    }
-    frame = window.requestAnimationFrame(tick);
-  };
-  frame = window.requestAnimationFrame(tick);
 }
 
 export function spawnClickBurst(x: number, y: number, rich: boolean, button: HTMLButtonElement): BurstSpec | null {
@@ -506,7 +317,6 @@ export function spawnClickBurst(x: number, y: number, rich: boolean, button: HTM
     clickBursts.value = clickBursts.value.filter((item) => item.id !== burst.id);
   }, CLICK_BURST_MS);
   timers.add(timer);
-  beginInkRipple(button);
   return burst;
 }
 

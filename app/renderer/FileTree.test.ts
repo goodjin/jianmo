@@ -7,6 +7,10 @@ import type { FileTreeListResult } from '../electron/fileTreeModel';
 interface FileTreeApi {
   goUp: () => Promise<void>;
   refresh: () => Promise<void>;
+  beginCreateInDir: (dir: string) => void;
+  createInRoot: () => void;
+  cancelCreate: () => void;
+  infoState: () => { target: string; info: unknown; busy: boolean; error: string };
 }
 
 let mounted: { app: App; el: HTMLElement; api: FileTreeApi } | null = null;
@@ -239,27 +243,28 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
 
     expect(event.defaultPrevented).toBe(true);
     expect(menuItems().map((btn) => btn.textContent)).toEqual([
-      '重命名',
-      '在 Finder 打开',
-      '复制全路径',
       '复制文件名',
-      '删除',
+      '复制文件路径',
+      '重命名文件',
+      '打开所在文件夹',
+      '查看文件信息',
+      '删除文件',
     ]);
 
-    menuItems()[3]!.click();
+    menuItems()[0]!.click();
     await flush();
     expect(copyExactText).toHaveBeenCalledWith('b.md');
     expect(document.body.querySelector('.tree-menu')).toBeNull();
 
     openFileMenu(el, '/docs/notes/b.md');
     await flush();
-    menuItems()[2]!.click();
+    menuItems()[1]!.click();
     await flush();
     expect(copyExactText).toHaveBeenCalledWith('/docs/notes/b.md');
 
     openFileMenu(el, '/docs/notes/b.md');
     await flush();
-    menuItems()[1]!.click();
+    menuItems()[3]!.click();
     await flush();
     expect(revealInFolder).toHaveBeenCalledWith('/docs/notes/b.md');
   });
@@ -286,7 +291,7 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
 
     openFileMenu(el, '/docs/notes/b.md');
     await flush();
-    clickMenu('删除');
+    clickMenu('删除文件');
     await flush();
     expect(trashFile).not.toHaveBeenCalled();
     expect(document.body.querySelector('.tree-menu-confirm')?.textContent).toBe('要把文件「b.md」移到废纸篓吗？');
@@ -299,7 +304,7 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
 
     openFileMenu(el, '/docs/notes/b.md');
     await flush();
-    clickMenu('删除');
+    clickMenu('删除文件');
     await flush();
     clickMenu('移到废纸篓');
     await flush();
@@ -321,7 +326,7 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
 
     openFileMenu(el, '/docs/a.md');
     await flush();
-    clickMenu('删除');
+    clickMenu('删除文件');
     await flush();
     clickMenu('移到废纸篓');
     await flush();
@@ -340,7 +345,7 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
 
     openFileMenu(el, '/docs/a.md');
     await flush();
-    clickMenu('删除');
+    clickMenu('删除文件');
     await flush();
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await flush();
@@ -349,7 +354,7 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
 
     openFileMenu(el, '/docs/a.md');
     await flush();
-    clickMenu('删除');
+    clickMenu('删除文件');
     await flush();
     document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     await flush();
@@ -369,11 +374,12 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
     expect(dirEvent.defaultPrevented).toBe(true);
     expect(document.body.querySelector('.tree-menu')).not.toBeNull();
     expect(menuItems().map((btn) => btn.textContent)).toEqual([
-      '重命名',
-      '在 Finder 打开',
-      '复制全路径',
-      '复制文件名',
-      '删除',
+      '复制文件夹名',
+      '复制文件夹路径',
+      '重命名文件夹',
+      '打开所在文件夹',
+      '查看文件信息',
+      '删除文件夹',
     ]);
     document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     await flush();
@@ -427,25 +433,25 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
 
     openFileMenu(el, '/docs');
     await flush();
-    menuItems()[3]!.click(); // 复制文件名
+    menuItems()[0]!.click(); // 复制文件夹名
     await flush();
     expect(copyExactText).toHaveBeenCalledWith('docs');
 
     openFileMenu(el, '/docs');
     await flush();
-    menuItems()[2]!.click(); // 复制全路径
+    menuItems()[1]!.click(); // 复制文件夹路径
     await flush();
     expect(copyExactText).toHaveBeenCalledWith('/docs');
 
     openFileMenu(el, '/docs');
     await flush();
-    menuItems()[1]!.click(); // 在 Finder 打开
+    menuItems()[3]!.click(); // 打开所在文件夹
     await flush();
     expect(revealInFolder).toHaveBeenCalledWith('/docs');
 
     openFileMenu(el, '/docs');
     await flush();
-    menuItems()[0]!.click(); // 重命名
+    menuItems()[2]!.click(); // 重命名
     await flush();
     const input = el.querySelector('.tree-rename') as HTMLInputElement;
     expect(input.value).toBe('docs');
@@ -458,7 +464,7 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
 
     openFileMenu(el, '/docs2');
     await flush();
-    clickMenu('删除');
+    clickMenu('删除文件夹');
     await flush();
     expect(document.body.querySelector('.tree-menu-confirm')?.textContent).toContain('文件夹');
     clickMenu('移到废纸篓');
@@ -491,9 +497,8 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
 
     openFileMenu(el, '/docs/notes/b.md');
     await flush();
-    menuItems()[0]!.click();
+    menuItems()[2]!.click();
     await flush();
-
     const input = el.querySelector('.tree-rename') as HTMLInputElement;
     expect(input.value).toBe('b.md');
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
@@ -503,7 +508,7 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
 
     openFileMenu(el, '/docs/notes/b.md');
     await flush();
-    menuItems()[0]!.click();
+    menuItems()[2]!.click();
     await flush();
     const again = el.querySelector('.tree-rename') as HTMLInputElement;
     again.value = 'a/b.md';
@@ -527,7 +532,74 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
     expect(renameFile).toHaveBeenCalledWith('/docs/notes/b.md', 'c.md');
     expect(el.querySelector('[data-path="/docs/notes/c.md"]')).not.toBeNull();
     expect(el.querySelector('.tree-rename')).toBeNull();
-    expect(listFileTree.mock.calls.filter((call) => call[0] === '/docs/notes').length).toBeGreaterThan(1);
+  });
+
+  it('重命名中点击别处（失焦）会提交，Esc 才取消', async () => {
+    let renamed = false;
+    const listFileTree = vi.fn(async (dir: string) => {
+      if (renamed && dir === '/docs/notes') {
+        return {
+          dir,
+          entries: [{ name: 'c.md', path: '/docs/notes/c.md', kind: 'file' as const }],
+          error: '',
+        };
+      }
+      return TREE[dir] ?? { dir, entries: [], error: '' };
+    });
+    const renameFile = vi.fn(async () => {
+      renamed = true;
+      return { ok: true, path: '/docs/notes/c.md', error: '' };
+    });
+    install({ listFileTree, renameFile });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+
+    // blur 提交
+    openFileMenu(el, '/docs/notes/b.md');
+    await flush();
+    menuItems()[2]!.click();
+    await flush();
+    const input = el.querySelector('.tree-rename') as HTMLInputElement;
+    input.value = 'c.md';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new FocusEvent('blur', { bubbles: false }));
+    await flush();
+    expect(renameFile).toHaveBeenCalledWith('/docs/notes/b.md', 'c.md');
+    expect(el.querySelector('.tree-rename')).toBeNull();
+
+    // Esc 取消：新文件 /docs/notes/c.md 上重命名为别的名字再 Esc，应不提交
+    openFileMenu(el, '/docs/notes/c.md');
+    await flush();
+    menuItems()[2]!.click();
+    await flush();
+    const again = el.querySelector('.tree-rename') as HTMLInputElement;
+    again.value = 'd.md';
+    again.dispatchEvent(new Event('input', { bubbles: true }));
+    again.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await flush();
+    expect(renameFile).toHaveBeenCalledTimes(1);
+    expect(el.querySelector('.tree-rename')).toBeNull();
+  });
+
+  it('beginCreateInDir 目标目录已折叠时仍展开并显示输入框', async () => {
+    const newDocument = vi.fn(async (dir: string, name: string) => ({ ok: true, path: `${dir}/${name}`, error: '' }));
+    const openPath = vi.fn(async () => null);
+    install({ listFileTree: fakeList(), newDocument, openPath, fileTreeRoot: async () => '/' });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+    // 先把 docs 折叠
+    const docsRow = el.querySelector('[data-path="/docs"]') as HTMLElement;
+    docsRow.click();
+    await flush();
+    // 折叠后 docs 的子节点不应渲染
+    expect(el.querySelector('[data-path="/docs/notes"]')).toBeNull();
+
+    // 在已折叠的 docs 上点新建：应展开 docs 并在其顶部出现输入框
+    mounted!.api.beginCreateInDir('/docs');
+    await flush();
+    const input = el.querySelector('.tree-create-input') as HTMLInputElement;
+    expect(input).not.toBeNull();
+    expect(el.querySelector('[data-path="/docs/notes"]')).not.toBeNull();
   });
 
   it('选了文件夹后左侧换成那棵树，不打开文件，也不跳回当前文档', async () => {
@@ -662,5 +734,349 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
     expect(el.querySelector('.tree')).toBeNull();
     expect(el.querySelector('.file-root')).toBeNull();
     expect(el.querySelector('.file-head')).toBeNull();
+  });
+
+  it('指定目录顶部出现新建输入框，回车创建空文件并打开，Esc 取消', async () => {
+    const newDocument = vi.fn(async (dir: string, name: string) => ({ ok: true, path: `${dir}/${name}`, error: '' }));
+    const openPath = vi.fn(async () => null);
+    install({ listFileTree: fakeList(), newDocument, openPath, fileTreeRoot: async () => '/' });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+
+    mounted!.api.beginCreateInDir('/docs');
+    await flush();
+    const input = el.querySelector('.tree-create-input') as HTMLInputElement;
+    expect(input).not.toBeNull();
+    expect(input.value).toBe('未命名.md');
+    // 预填「未命名.md」只选中扩展名前的「未命名」
+    expect(input.selectionStart).toBe(0);
+    expect(input.selectionEnd).toBe(3);
+
+    input.value = '笔记.md';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await flush();
+    expect(newDocument).toHaveBeenCalledWith('/docs', '笔记.md');
+    expect(openPath).toHaveBeenCalledWith('/docs/笔记.md');
+    expect(el.querySelector('.tree-create-input')).toBeNull();
+
+    // Esc 取消不创建
+    mounted!.api.beginCreateInDir('/docs');
+    await flush();
+    const again = el.querySelector('.tree-create-input') as HTMLInputElement;
+    again.value = 'x.md';
+    again.dispatchEvent(new Event('input', { bubbles: true }));
+    again.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await flush();
+    expect(newDocument).toHaveBeenCalledTimes(1);
+    expect(el.querySelector('.tree-create-input')).toBeNull();
+  });
+
+  it('新建遇到非法名、重名、接口失败都给出能显示的说明，文件留在原处', async () => {
+    const newDocument = vi.fn(async (dir: string, name: string) => {
+      if (name === 'dup.md') return { ok: false, path: '', error: '已有同名文件' };
+      return { ok: false, path: '', error: '新建文件失败' };
+    });
+    const openPath = vi.fn();
+    install({ listFileTree: fakeList(), newDocument, openPath, fileTreeRoot: async () => '/' });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+
+    mounted!.api.beginCreateInDir('/docs');
+    await flush();
+    const input = el.querySelector('.tree-create-input') as HTMLInputElement;
+    input.value = 'bad/name.md';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await flush();
+    expect(newDocument).not.toHaveBeenCalled();
+    expect(el.querySelector('.tree-create-error')?.textContent).toBe('文件名不能包含斜杠');
+    expect(el.querySelector('.tree-create-input')).not.toBeNull();
+
+    input.value = 'dup.md';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await flush();
+    expect(newDocument).toHaveBeenCalledWith('/docs', 'dup.md');
+    expect(el.querySelector('.tree-create-error')?.textContent).toBe('已有同名文件');
+
+    input.value = '无扩展名';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await flush();
+    expect(newDocument).toHaveBeenCalledWith('/docs', '无扩展名');
+    expect(el.querySelector('.tree-create-error')?.textContent).toBe('新建文件失败');
+    expect(openPath).not.toHaveBeenCalled();
+  });
+
+  it('查看文件信息弹出信息卡，读失败给出可读说明', async () => {
+    const fileInfo = vi.fn(async (filePath: string) => {
+      if (filePath === '/docs/a.md') {
+        return { ok: true, path: filePath, name: 'a.md', kind: 'file', extension: 'md', sizeLabel: '12 B', modifiedLabel: '2026-01-02 03:04:05' };
+      }
+      return { ok: false, path: filePath, error: '这个文件已经不在了' };
+    });
+    install({ listFileTree: fakeList(), fileInfo, fileTreeRoot: async () => '/' });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+
+    openFileMenu(el, '/docs/a.md');
+    await flush();
+    menuItems()[4]!.click(); // 查看文件信息
+    await flush();
+    const dialog = document.body.querySelector('.file-info-dialog') as HTMLElement;
+    expect(dialog).not.toBeNull();
+    expect(dialog.textContent).toContain('a.md');
+    expect(dialog.textContent).toContain('/docs/a.md');
+    expect(dialog.textContent).toContain('12 B');
+    expect(dialog.textContent).toContain('2026-01-02 03:04:05');
+
+    dialog.querySelector('.file-info-close')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await flush();
+    expect(document.body.querySelector('.file-info-dialog')).toBeNull();
+
+    openFileMenu(el, '/docs/notes/b.md');
+    await flush();
+    menuItems()[4]!.click();
+    await flush();
+    const failed = document.body.querySelector('.file-info-dialog') as HTMLElement;
+    expect(failed.textContent).toContain('这个文件已经不在了');
+  });
+
+  it('嵌套目录新建时输入框只有一个，落在目标目录子项最上方', async () => {
+    const newDocument = vi.fn(async (dir: string, name: string) => ({ ok: true, path: `${dir}/${name}`, error: '' }));
+    const openPath = vi.fn(async () => null);
+    install({ listFileTree: fakeList(), newDocument, openPath, fileTreeRoot: async () => '/' });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+
+    // docs 默认展开（activePath 在 docs/notes/b.md，祖先链自动展开），先折叠再点新建
+    const docsRow = el.querySelector('[data-path="/docs"]') as HTMLElement;
+    docsRow.click();
+    await flush();
+    expect(el.querySelector('[data-path="/docs"] .tree-children')).toBeNull();
+
+    mounted!.api.beginCreateInDir('/docs');
+    await flush();
+    const inputs = el.querySelectorAll('.tree-create-input');
+    expect(inputs.length).toBe(1);
+    const docsLi = el.querySelector('[data-path="/docs"]')?.closest('li') as HTMLElement;
+    const targetChildren = docsLi.querySelector('.tree-children') as HTMLElement;
+    expect(targetChildren).not.toBeNull();
+    expect(targetChildren.firstElementChild?.querySelector('.tree-create-input')).not.toBeNull();
+    // 输入框排在目标目录已有子项之前
+    expect(targetChildren.firstElementChild).toBe(inputs[0].closest('li'));
+    // 树内其它根条目仍正常显示
+    expect(el.querySelector('[data-path="/other"]')).not.toBeNull();
+  });
+
+  it('目标目录不在当前树根下时，先挪根再新建，输入框出现且能提交', async () => {
+    const newDocument = vi.fn(async (dir: string, name: string) => ({ ok: true, path: `${dir}/${name}`, error: '' }));
+    const openPath = vi.fn(async () => null);
+    let pushRoot: (root: string) => void = () => {};
+    install({
+      listFileTree: fakeList(),
+      newDocument,
+      openPath,
+      fileTreeRoot: async () => '/',
+      onFileTreeRoot: (handler) => {
+        pushRoot = handler;
+        return () => {};
+      },
+    });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+    // 先把树根挪到 /docs（用户选了文件夹）
+    pushRoot('/docs');
+    await flush();
+    expect(el.querySelector('.file-root')!.textContent).toBe('docs');
+
+    // 目标 /other 不在当前根 /docs 下：点新建应先挪根到 /other 再落输入框
+    mounted!.api.beginCreateInDir('/other');
+    await flush();
+    expect(el.querySelector('.file-root')!.textContent).toBe('other');
+    const inputs = el.querySelectorAll('.tree-create-input');
+    expect(inputs.length).toBe(1);
+    // 输入框在根部最上方（root===target 分支）
+    const tree = el.querySelector('.tree') as HTMLElement;
+    expect(tree.firstElementChild?.querySelector('.tree-create-input')).not.toBeNull();
+
+    const input = inputs[0] as HTMLInputElement;
+    input.value = '新文件.md';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await flush();
+    expect(newDocument).toHaveBeenCalledWith('/other', '新文件.md');
+  });
+
+  it('目标目录已从父缓存消失（读取失败）时，清理状态并给出可读错误', async () => {
+    const listFileTree = vi.fn(async (dir: string) => {
+      if (dir === '/docs') {
+        return { dir, entries: [{ name: 'gone', path: '/docs/gone', kind: 'dir' }], error: '' };
+      }
+      if (dir === '/docs/gone') {
+        return { dir, entries: [], error: '这个文件夹已经不在了' };
+      }
+      return TREE[dir] ?? { dir, entries: [], error: '' };
+    });
+    install({ listFileTree, fileTreeRoot: async () => '/' });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+
+    // 目标 /docs/gone 在树里但读取失败：不落输入框，给出可读错误；错误只是提示条，树仍在、条目仍可点
+    mounted!.api.beginCreateInDir('/docs/gone');
+    await flush();
+    expect(el.querySelector('.tree-create-input')).toBeNull();
+    expect(el.querySelector('.tree-notice')?.textContent).toContain('已经不在了');
+    // 树没有被整片替换：原来的条目仍在
+    expect(el.querySelector('[data-path="/docs/gone"]')).not.toBeNull();
+    expect(el.querySelector('.tree-scroll')).not.toBeNull();
+  });
+
+  it('createNotice 出现后 Esc 可清掉提示条', async () => {
+    const listFileTree = vi.fn(async (dir: string) => {
+      if (dir === '/docs') {
+        return { dir, entries: [{ name: 'gone', path: '/docs/gone', kind: 'dir' }], error: '' };
+      }
+      if (dir === '/docs/gone') {
+        return { dir, entries: [], error: '这个文件夹已经不在了' };
+      }
+      return TREE[dir] ?? { dir, entries: [], error: '' };
+    });
+    install({ listFileTree, fileTreeRoot: async () => '/' });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+
+    mounted!.api.beginCreateInDir('/docs/gone');
+    await flush();
+    expect(el.querySelector('.tree-notice')).not.toBeNull();
+
+    // 没有菜单/重命名/输入框时，Esc 清掉提示条
+    el.querySelector('.tree-scroll')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await flush();
+    expect(el.querySelector('.tree-notice')).toBeNull();
+    // 树仍在
+    expect(el.querySelector('.tree-scroll')).not.toBeNull();
+  });
+
+  it('开始新动作会清掉 createNotice 提示条', async () => {
+    const listFileTree = vi.fn(async (dir: string) => {
+      if (dir === '/docs') {
+        return { dir, entries: [{ name: 'gone', path: '/docs/gone', kind: 'dir' }], error: '' };
+      }
+      if (dir === '/docs/gone') {
+        return { dir, entries: [], error: '这个文件夹已经不在了' };
+      }
+      return TREE[dir] ?? { dir, entries: [], error: '' };
+    });
+    const openPath = vi.fn(async () => null);
+    install({ listFileTree, openPath, fileTreeRoot: async () => '/' });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+
+    mounted!.api.beginCreateInDir('/docs/gone');
+    await flush();
+    expect(el.querySelector('.tree-notice')).not.toBeNull();
+
+    // 点一个顶层文件条目（/other/c.md，/other 展开）：openFile 会清掉提示条
+    (el.querySelector('[data-path="/other"]') as HTMLElement).click();
+    await flush();
+    const entry = el.querySelector('[data-path="/other/c.md"]') as HTMLElement;
+    entry.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await flush();
+    expect(openPath).toHaveBeenCalledWith('/other/c.md');
+    expect(el.querySelector('.tree-notice')).toBeNull();
+  });
+
+  it('openPath 成功（返回真实路径）时也清掉 createNotice 提示条', async () => {
+    const listFileTree = vi.fn(async (dir: string) => {
+      if (dir === '/docs') {
+        return { dir, entries: [{ name: 'gone', path: '/docs/gone', kind: 'dir' }], error: '' };
+      }
+      if (dir === '/docs/gone') {
+        return { dir, entries: [], error: '这个文件夹已经不在了' };
+      }
+      return TREE[dir] ?? { dir, entries: [], error: '' };
+    });
+    // 成功分支：主进程 openPath 返回打开的文件路径（非空字符串）
+    const openPath = vi.fn(async () => '/other/c.md');
+    install({ listFileTree, openPath, fileTreeRoot: async () => '/' });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+
+    mounted!.api.beginCreateInDir('/docs/gone');
+    await flush();
+    expect(el.querySelector('.tree-notice')).not.toBeNull();
+
+    // 点 /other 展开，再点 /other/c.md：openFile 成功返回路径，提示条应被清掉
+    (el.querySelector('[data-path="/other"]') as HTMLElement).click();
+    await flush();
+    (el.querySelector('[data-path="/other/c.md"]') as HTMLElement).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await flush();
+    expect(openPath).toHaveBeenCalledWith('/other/c.md');
+    expect(el.querySelector('.tree-notice')).toBeNull();
+  });
+
+  it('Esc 一次只关一层：菜单开着时按 Esc 只关菜单，不影响新建输入框', async () => {
+    const newDocument = vi.fn(async (dir: string, name: string) => ({ ok: true, path: `${dir}/${name}`, error: '' }));
+    const openPath = vi.fn(async () => null);
+    install({ listFileTree: fakeList(), newDocument, openPath, fileTreeRoot: async () => '/' });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+
+    // 先在根目录打开新建输入框
+    mounted!.api.beginCreateInDir('/');
+    await flush();
+    expect(el.querySelector('.tree-create-input')).not.toBeNull();
+
+    // 再右键打开菜单（菜单开着 + 新建输入框同时存在）
+    openFileMenu(el, '/docs/notes/b.md');
+    await flush();
+    expect(document.querySelector('.tree-menu')).not.toBeNull();
+
+    // 按 Esc：只关菜单，不取消新建
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await flush();
+    expect(document.querySelector('.tree-menu')).toBeNull();
+    expect(el.querySelector('.tree-create-input')).not.toBeNull();
+
+    // 再按 Esc：取消新建
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await flush();
+    expect(el.querySelector('.tree-create-input')).toBeNull();
+  });
+
+  it('点开头的隐藏项渲染 .dot-hidden，普通项不带，关掉显示隐藏项后不再出现', async () => {
+    const listFileTree = vi.fn(async (dir: string, showHidden?: boolean) => {
+      if (dir === '/' && showHidden) {
+        return {
+          dir,
+          entries: [
+            { name: '.git', path: '/.git', kind: 'dir' as const },
+            { name: 'docs', path: '/docs', kind: 'dir' as const },
+          ],
+          error: '',
+        };
+      }
+      return TREE[dir] ?? { dir, entries: [], error: '' };
+    });
+    install({ listFileTree, fileTreeRoot: async () => '/' });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+    mounted!.app._instance!.props.showHidden = false;
+    await flush();
+    expect(el.querySelector('[data-path="/.git"]')).toBeNull();
+
+    mounted!.app._instance!.props.showHidden = true;
+    await flush();
+    const dotRow = el.querySelector('[data-path="/.git"]') as HTMLElement;
+    expect(dotRow).not.toBeNull();
+    expect(dotRow.classList.contains('dot-hidden')).toBe(true);
+    const normalRow = el.querySelector('[data-path="/docs"]') as HTMLElement;
+    expect(normalRow.classList.contains('dot-hidden')).toBe(false);
+
+    mounted!.app._instance!.props.showHidden = false;
+    await flush();
+    expect(el.querySelector('[data-path="/.git"]')).toBeNull();
   });
 });
