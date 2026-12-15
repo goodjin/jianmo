@@ -115,11 +115,12 @@
               role="menuitem"
               data-action="back"
               :disabled="!showReadingNav || !canNavBack"
-              title="后退（Alt+←）"
+              title="后退到上一个阅读位置（Alt+←）"
               @click="onMenuBack"
             >
               <svg class="action-glyph" viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M10.2 3.2 5.4 8l4.8 4.8" />
+                <path d="M13 8H3.2" />
+                <path d="M7.4 3.6 3.2 8l4.2 4.4" />
               </svg>
               后退
             </button>
@@ -129,11 +130,12 @@
               role="menuitem"
               data-action="forward"
               :disabled="!showReadingNav || !canNavForward"
-              title="前进（Alt+→）"
+              title="前进到下一个阅读位置（Alt+→）"
               @click="onMenuForward"
             >
               <svg class="action-glyph" viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M5.8 3.2 10.6 8 5.8 12.8" />
+                <path d="M3 8h9.8" />
+                <path d="M8.6 3.6l4.2 4.4-4.2 4.4" />
               </svg>
               前进
             </button>
@@ -173,7 +175,7 @@
               role="menuitem"
               data-action="undo"
               :disabled="!editing || !canUndo"
-              title="回退"
+              title="回退上一步编辑"
               @click="onMenuUndo"
             >
               <svg class="action-glyph" viewBox="0 0 16 16" aria-hidden="true">
@@ -188,7 +190,7 @@
               role="menuitem"
               data-action="redo"
               :disabled="!editing || !canRedo"
-              title="重做"
+              title="重做刚回退的编辑"
               @click="onMenuRedo"
             >
               <svg class="action-glyph" viewBox="0 0 16 16" aria-hidden="true">
@@ -205,7 +207,15 @@
               :disabled="!activeDirty || saving || !editing"
               title="保存（Cmd/Ctrl+S）"
               @click="runMenuAction(onSave)"
-            >保存</button>
+            >
+              <svg class="action-glyph" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M3 2.6h8.6L14 5.2v8.2H3z" />
+                <path d="M11.6 2.6v2.6H14" />
+                <path d="M5.6 2.6v4h4.8v-4" />
+                <path d="M5.6 9.4h4.8M5.6 12h4.8" />
+              </svg>
+              保存
+            </button>
             <button
               type="button"
               class="action-item"
@@ -235,7 +245,13 @@
               :disabled="reloadDisabled"
               :title="reloadTitle"
               @click="onReload"
-            >刷新</button>
+            >
+              <svg class="action-glyph" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M13 8a5 5 0 1 1-1.5-3.6L13 6" />
+                <path d="M13 2.6V6h-3.4" />
+              </svg>
+              刷新
+            </button>
             <button
               type="button"
               class="action-item"
@@ -245,7 +261,13 @@
               :class="{ active: editing }"
               :title="editTitle"
               @click="onMenuEdit"
-            >编辑</button>
+            >
+              <svg class="action-glyph" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M3.2 13.2l1.2-3 6.1-6.1 1.7 1.7-6.1 6.1z" />
+                <path d="M4.4 10.2l1.7 1.7" />
+              </svg>
+              编辑
+            </button>
             <button
               type="button"
               class="action-item"
@@ -254,7 +276,15 @@
               data-action="pdf"
               :disabled="exporting || isSettingsTab"
               @click="onPickExport('pdf')"
-            >导出 PDF</button>
+            >
+              <svg class="action-glyph" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M4.2 2.2h5l2.6 2.6v9H4.2z" />
+                <path d="M9.2 2.2v2.6h2.6" />
+                <path d="M8 6.2v4.4" />
+                <path d="M5.9 8.5 8 10.6l2.1-2.1" />
+              </svg>
+              导出 PDF
+            </button>
             <button
               type="button"
               class="action-item"
@@ -263,7 +293,15 @@
               data-action="html"
               :disabled="exporting || isSettingsTab"
               @click="onPickExport('html')"
-            >导出 HTML</button>
+            >
+              <svg class="action-glyph" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M4.2 2.2h5l2.6 2.6v9H4.2z" />
+                <path d="M9.2 2.2v2.6h2.6" />
+                <path d="M6.9 7.4 5.3 9.1l1.6 1.7" />
+                <path d="M9.1 7.4l1.6 1.7-1.6 1.7" />
+              </svg>
+              导出 HTML
+            </button>
             <button
               type="button"
               class="action-item tab-settings"
@@ -273,7 +311,13 @@
               aria-label="设置"
               :class="{ active: isSettingsTab }"
               @click="onOpenSettings"
-            >设置</button>
+            >
+              <svg class="action-glyph" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M14.1 6.87A6.2 6.2 0 0 1 14.1 9.13L12.47 8.87A4.55 4.55 0 0 1 11.77 10.54L13.11 11.51A6.2 6.2 0 0 1 11.51 13.11L10.54 11.77A4.55 4.55 0 0 1 8.87 12.47L9.13 14.1A6.2 6.2 0 0 1 6.87 14.1L7.13 12.47A4.55 4.55 0 0 1 5.46 11.77L4.49 13.11A6.2 6.2 0 0 1 2.89 11.51L4.23 10.54A4.55 4.55 0 0 1 3.53 8.87L1.9 9.13A6.2 6.2 0 0 1 1.9 6.87L3.53 7.13A4.55 4.55 0 0 1 4.23 5.46L2.89 4.49A6.2 6.2 0 0 1 4.49 2.89L5.46 4.23A4.55 4.55 0 0 1 7.13 3.53L6.87 1.9A6.2 6.2 0 0 1 9.13 1.9L8.87 3.53A4.55 4.55 0 0 1 10.54 4.23L11.51 2.89A6.2 6.2 0 0 1 13.11 4.49L11.77 5.46A4.55 4.55 0 0 1 12.47 7.13z" />
+                <circle cx="8" cy="8" r="2.2" />
+              </svg>
+              设置
+            </button>
           </div>
         </div>
       </template>
