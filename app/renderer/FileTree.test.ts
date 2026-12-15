@@ -842,4 +842,94 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
     const failed = document.body.querySelector('.file-info-dialog') as HTMLElement;
     expect(failed.textContent).toContain('这个文件已经不在了');
   });
+
+  it('嵌套目录新建时输入框只有一个，落在目标目录子项最上方', async () => {
+    const newDocument = vi.fn(async (dir: string, name: string) => ({ ok: true, path: `${dir}/${name}`, error: '' }));
+    const openPath = vi.fn(async () => null);
+    install({ listFileTree: fakeList(), newDocument, openPath, fileTreeRoot: async () => '/' });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+
+    // docs 默认展开（activePath 在 docs/notes/b.md，祖先链自动展开），先折叠再点新建
+    const docsRow = el.querySelector('[data-path="/docs"]') as HTMLElement;
+    docsRow.click();
+    await flush();
+    expect(el.querySelector('[data-path="/docs"] .tree-children')).toBeNull();
+
+    mounted!.api.beginCreateInDir('/docs');
+    await flush();
+    const inputs = el.querySelectorAll('.tree-create-input');
+    expect(inputs.length).toBe(1);
+    const docsLi = el.querySelector('[data-path="/docs"]')?.closest('li') as HTMLElement;
+    const targetChildren = docsLi.querySelector('.tree-children') as HTMLElement;
+    expect(targetChildren).not.toBeNull();
+    expect(targetChildren.firstElementChild?.querySelector('.tree-create-input')).not.toBeNull();
+    // 输入框排在目标目录已有子项之前
+    expect(targetChildren.firstElementChild).toBe(inputs[0].closest('li'));
+    // 树内其它根条目仍正常显示
+    expect(el.querySelector('[data-path="/other"]')).not.toBeNull();
+  });
+
+  it('Esc 一次只关一层：菜单开着时按 Esc 只关菜单，不影响新建输入框', async () => {
+    const newDocument = vi.fn(async (dir: string, name: string) => ({ ok: true, path: `${dir}/${name}`, error: '' }));
+    const openPath = vi.fn(async () => null);
+    install({ listFileTree: fakeList(), newDocument, openPath, fileTreeRoot: async () => '/' });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+
+    // 先在根目录打开新建输入框
+    mounted!.api.beginCreateInDir('/');
+    await flush();
+    expect(el.querySelector('.tree-create-input')).not.toBeNull();
+
+    // 再右键打开菜单（菜单开着 + 新建输入框同时存在）
+    openFileMenu(el, '/docs/notes/b.md');
+    await flush();
+    expect(document.querySelector('.tree-menu')).not.toBeNull();
+
+    // 按 Esc：只关菜单，不取消新建
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await flush();
+    expect(document.querySelector('.tree-menu')).toBeNull();
+    expect(el.querySelector('.tree-create-input')).not.toBeNull();
+
+    // 再按 Esc：取消新建
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await flush();
+    expect(el.querySelector('.tree-create-input')).toBeNull();
+  });
+
+  it('点开头的隐藏项渲染 .dot-hidden，普通项不带，关掉显示隐藏项后不再出现', async () => {
+    const listFileTree = vi.fn(async (dir: string, showHidden?: boolean) => {
+      if (dir === '/' && showHidden) {
+        return {
+          dir,
+          entries: [
+            { name: '.git', path: '/.git', kind: 'dir' as const },
+            { name: 'docs', path: '/docs', kind: 'dir' as const },
+          ],
+          error: '',
+        };
+      }
+      return TREE[dir] ?? { dir, entries: [], error: '' };
+    });
+    install({ listFileTree, fileTreeRoot: async () => '/' });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+    mounted!.app._instance!.props.showHidden = false;
+    await flush();
+    expect(el.querySelector('[data-path="/.git"]')).toBeNull();
+
+    mounted!.app._instance!.props.showHidden = true;
+    await flush();
+    const dotRow = el.querySelector('[data-path="/.git"]') as HTMLElement;
+    expect(dotRow).not.toBeNull();
+    expect(dotRow.classList.contains('dot-hidden')).toBe(true);
+    const normalRow = el.querySelector('[data-path="/docs"]') as HTMLElement;
+    expect(normalRow.classList.contains('dot-hidden')).toBe(false);
+
+    mounted!.app._instance!.props.showHidden = false;
+    await flush();
+    expect(el.querySelector('[data-path="/.git"]')).toBeNull();
+  });
 });

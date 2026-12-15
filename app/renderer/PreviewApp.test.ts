@@ -547,6 +547,120 @@ describe('PreviewApp 顶栏与大纲', () => {
     expect(electronStub('exportDocument')).toHaveBeenLastCalledWith('pdf');
   });
 
+  it('导出成功后按钮 title 显示「已导出 HTML」，失败显示「导出失败」', async () => {
+    const exportDocument = electronStub('exportDocument') as ReturnType<typeof vi.fn>;
+    exportDocument.mockImplementation(async (format: string) =>
+      format === 'pdf'
+        ? { ok: true, path: '/tmp/a.pdf', format: 'pdf' }
+        : { ok: false, path: '', format, error: '写不出去' }
+    );
+    const el = mount();
+    await flush();
+    const button = el.querySelector('.tab-actions') as HTMLButtonElement;
+
+    // 成功导出 PDF
+    await clickAction(el, 'pdf');
+    await flush();
+    expect(exportDocument).toHaveBeenLastCalledWith('pdf');
+    expect(button.title).toBe('已导出 PDF');
+
+    // 失败导出 HTML：title 显示主进程返回的 error
+    button.click();
+    await flush();
+    (el.querySelector('[data-format="html"]') as HTMLElement).click();
+    await flush();
+    expect(exportDocument).toHaveBeenLastCalledWith('html');
+    expect(button.title).toBe('写不出去');
+  });
+
+  it('菜单「保存」点击后关闭菜单并写盘', async () => {
+    const saveDocument = vi.fn(async () => ({ ok: true, path: '/docs/a.md' }));
+    const electron = (window as unknown as { electron: ElectronAppBridge }).electron;
+    electron.saveDocument = saveDocument;
+    // 让当前标签带 dirty=true，保存按钮才可用
+    vi.mocked(electron.tabsState).mockReturnValue({
+      tabs: [{ id: 't1', kind: 'doc', title: 'a.md', filePath: '/docs/a.md', dirty: true }],
+      activeId: 't1',
+    });
+    const el = mount();
+    await flush();
+    // 先进入编辑态（editing=true），保存按钮才可用
+    await clickAction(el, 'edit');
+    await flush();
+    await openActions(el);
+    const saveBtn = el.querySelector('[data-action="save"]') as HTMLButtonElement;
+    expect(saveBtn.disabled).toBe(false);
+    saveBtn.click();
+    await flush();
+    expect(saveDocument).toHaveBeenCalled();
+    expect(el.querySelector('.actions-menu')).toBeNull();
+  });
+
+  it('无大纲时目录项 disabled 且不带 active，有目录时展开态才 active', async () => {
+    const el = mount();
+    await flush();
+    await openActions(el);
+    const outlineItem = el.querySelector('[data-action="outline"]') as HTMLButtonElement;
+    expect(outlineItem.disabled).toBe(true);
+    expect(outlineItem.classList.contains('active')).toBe(false);
+
+    // 有目录的内容：push 带标题的正文后 outline 出现，展开态 active
+    pushMsg('CONTENT_UPDATE', { content: '# 标题一\n\n正文' });
+    await flush();
+    await openActions(el);
+    const outlineItem2 = el.querySelector('[data-action="outline"]') as HTMLButtonElement;
+    expect(outlineItem2.disabled).toBe(false);
+    expect(outlineItem2.classList.contains('active')).toBe(true);
+  });
+
+  it('最近打开「新建文档」点击后关闭下拉并触发表单树新建', async () => {
+    const listFileTree = vi.fn(async (dir: string) => {
+      if (dir === '/') {
+        return { dir, entries: [{ name: 'docs', path: '/docs', kind: 'dir' }], error: '' };
+      }
+      return { dir, entries: [], error: '' };
+    });
+    const fileTreeRoot = async () => '/';
+    const newDocument = vi.fn(async (dir: string, name: string) => ({ ok: true, path: `${dir}/${name}`, error: '' }));
+    const openPath = vi.fn(async () => null);
+    (window as unknown as { electron: ElectronAppBridge }).electron = {
+      ...((window as unknown as { electron?: ElectronAppBridge }).electron ?? {}),
+      listFileTree,
+      fileTreeRoot,
+      newDocument,
+      openPath,
+    };
+    const el = mount();
+    await flush();
+    (el.querySelector('.open-caret') as HTMLElement).click();
+    await flush();
+    const createBtn = document.querySelector('.recent-create') as HTMLButtonElement;
+    expect(createBtn).not.toBeNull();
+    createBtn.click();
+    await flush();
+    // 下拉关闭
+    expect(document.querySelector('.recent-menu')).toBeNull();
+    // 文件树出现新建输入框（activePath=/docs/a.md，parentDir=/docs，beginCreateInDir 展开 /docs）
+    expect(el.querySelector('.tree-create-input')).not.toBeNull();
+  });
+
+  it('源码切换后重新打开菜单断言激活态，不对脱离 DOM 的节点断言', async () => {
+    const el = mount();
+    await flush();
+    // 先预览态打开菜单，source 不带 active
+    await openActions(el);
+    let sourceItem = el.querySelector('[data-action="source"]') as HTMLButtonElement;
+    expect(sourceItem.classList.contains('active')).toBe(false);
+
+    // 切到源码（onMenuSource 会关菜单）
+    sourceItem.click();
+    await flush();
+    // 菜单已关，sourceItem 已脱离 DOM；重新打开再断言
+    await openActions(el);
+    sourceItem = el.querySelector('[data-action="source"]') as HTMLButtonElement;
+    expect(sourceItem.classList.contains('active')).toBe(true);
+  });
+
   it('三个点菜单按每一行定宽，右对齐浮在按钮下面，打开时不让系统提示盖住', async () => {
     const el = mount();
     await flush();

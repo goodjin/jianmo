@@ -24,40 +24,9 @@
               @keydown.enter.prevent="commitCreate"
               @keydown.esc.prevent="cancelCreate"
               @mousedown.stop
-              @blur="commitCreate"
             />
             <p v-if="createError" class="tree-create-error">{{ createError }}</p>
           </li>
-          <template v-else-if="creatingPath">
-            <FileTreeNode
-              v-for="entry in creatingPathEntries"
-              :key="entry.path"
-              :entry="entry"
-              :depth="0"
-              :show-hidden="showHidden"
-            />
-            <li
-              class="tree-create-row"
-              role="treeitem"
-              @keydown.enter.prevent="commitCreate"
-              @keydown.esc.prevent="cancelCreate"
-            >
-              <span class="tree-create-slot" aria-hidden="true"></span>
-              <input
-                v-model="createDraft"
-                class="tree-create-input"
-                type="text"
-                spellcheck="false"
-                autocomplete="off"
-                aria-label="新建文档名称"
-                @keydown.enter.prevent="commitCreate"
-                @keydown.esc.prevent="cancelCreate"
-                @mousedown.stop
-                @blur="commitCreate"
-              />
-              <p v-if="createError" class="tree-create-error">{{ createError }}</p>
-            </li>
-          </template>
           <FileTreeNode
             v-for="entry in rootEntries"
             :key="entry.path"
@@ -151,28 +120,6 @@ const rootErr = computed(() => (root.value ? errors[root.value] ?? '' : ''));
 const rootBusy = computed(
   () => !!root.value && loading[root.value] === true && cache[root.value] === undefined
 );
-/** 新建目标目录相对当前树根的位置：'' = 树根本身，'/docs' = 树根下 docs，'/other' = 树外。 */
-const creatingPathEntries = computed(() => {
-  const target = creatingPath.value;
-  if (!target || !root.value) return [];
-  if (target === root.value) return rootEntries.value;
-  if (!isPathUnderRoot(root.value, target)) {
-    // 目标在当前树外：挪根到目标目录，此时它就是根，entries 会是空的（根到了输入框在顶部）。
-    return [];
-  }
-  // 目标在树里：沿目标目录路径逐层取出祖先条目，输入框落在它最上面。
-  const relative = target.slice(root.value.length).replace(/^\//, '');
-  const segments = relative ? relative.split('/') : [];
-  const entries: FileTreeEntry[] = [];
-  let dir = root.value;
-  for (const segment of segments) {
-    const entry = (cache[dir] ?? []).find((item) => item.name === segment);
-    if (!entry) break;
-    entries.push(entry);
-    dir = entry.path;
-  }
-  return entries;
-});
 
 interface FileMenuState {
   path: string;
@@ -640,10 +587,12 @@ function onDocPointerDown(ev: MouseEvent): void {
 }
 function onDocKeyDown(ev: KeyboardEvent): void {
   if (ev.key !== 'Escape') return;
-  closeMenu();
-  // Esc 是「关掉当前浮层」的统一出口：先收起菜单，再取消重命名 / 新建 / 信息弹窗。
-  // 一次只取消一个，从上到下，保证正在输入的状态优先退出。
-  if (menu.value) return;
+  // Esc 一次只关一层：菜单开着时只关菜单，不连带取消正在输入的重命名/新建/信息弹窗。
+  if (menu.value) {
+    closeMenu();
+    return;
+  }
+  // 没有菜单时，按优先级取消一个浮层：重命名 > 新建 > 信息弹窗。
   if (renamingPath.value) {
     cancelRename();
     return;
