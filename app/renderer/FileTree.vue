@@ -315,7 +315,7 @@ function placeMenu(x: number, y: number, height: number): { x: number; y: number
 
 function openFileMenu(entry: FileTreeEntry, x: number, y: number): void {
   cancelRename();
-  const placed = placeMenu(x, 188);
+  const placed = placeMenu(x, y, 188);
   menu.value = {
     path: entry.path,
     name: entry.name,

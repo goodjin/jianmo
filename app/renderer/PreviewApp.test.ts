@@ -274,14 +274,26 @@ describe('PreviewApp 顶栏与大纲', () => {
     expect(menu.contains(reload)).toBe(true);
     expect(menu.contains(edit)).toBe(true);
     expect(el.querySelector('.actions-menu .tab-copy')).toBeNull();
+    // 菜单不再分组：按钮直接排成一列，顺序固定。
+    expect(menu.querySelectorAll('.actions-group-title')).toHaveLength(0);
+    expect([...menu.children].every((node) => node.classList.contains('action-item'))).toBe(true);
     const items = [...menu.querySelectorAll('.action-item')].map((node) => node.textContent?.trim());
-    // Menu has groups: 阅读(4 items), 编辑(6 items), 导出(2 items), 设置(1 item)
-    expect(items).toContain('导出 PDF');
-    expect(items).toContain('导出 HTML');
-    expect(items).toContain('设置');
-    expect(items).toContain('源码');
-    expect(items).toContain('刷新');
-    expect(items).toContain('编辑');
+    expect(items.map((text) => text?.replace(/\s+/g, ' '))).toEqual([
+      '后退',
+      '前进',
+      '文内搜索',
+      '目录',
+      '回退',
+      '重做',
+      '保存',
+      '源码',
+      '刷新',
+      '编辑',
+      '导出 PDF',
+      '导出 HTML',
+      '设置',
+    ]);
+    expect(menu.querySelectorAll('.action-item')).toHaveLength(13);
     const settings = menu.querySelector('.action-item[data-action="settings"]') as HTMLElement;
     expect(menu.contains(settings)).toBe(true);
     expect(settings.textContent?.trim()).toBe('设置');
@@ -737,6 +749,75 @@ describe('PreviewApp 顶栏与大纲', () => {
     document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     await flush();
     expect(el.querySelector('.actions-menu')).toBeNull();
+  });
+
+  it('菜单项上先 pointerdown/mousedown 再 click，动作仍执行且菜单关闭；点菜单外仍关闭', async () => {
+    const el = mount();
+    await flush();
+    await openActions(el);
+    const item = el.querySelector('.action-item[data-action="settings"]') as HTMLButtonElement;
+    expect(item).not.toBeNull();
+
+    // 真实鼠标点击的先后顺序：按下先于 click 触发，按下时不能把菜单提前收掉。
+    item.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, cancelable: true }));
+    await flush();
+    expect(el.querySelector('.actions-menu')).not.toBeNull();
+    item.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    await flush();
+    expect(el.querySelector('.actions-menu')).not.toBeNull();
+
+    item.click();
+    await flush();
+    expect(electronStub('openSettingsTab')).toHaveBeenCalled();
+    expect(el.querySelector('.actions-menu')).toBeNull();
+
+    // 点菜单外面仍然收起
+    await openActions(el);
+    expect(el.querySelector('.actions-menu')).not.toBeNull();
+    el.querySelector('.preview-area')!.dispatchEvent(
+      new MouseEvent('pointerdown', { bubbles: true, cancelable: true })
+    );
+    await flush();
+    expect(el.querySelector('.actions-menu')).toBeNull();
+  });
+
+  it('标签溢出时左右箭头留在标签栏，下拉菜单里没有滚动箭头，源码项是文档图标', async () => {
+    const many = Array.from({ length: 8 }, (_, i) => ({
+      id: `t${i}`,
+      kind: 'doc' as const,
+      title: `doc-${i}.md`,
+      filePath: `/docs/doc-${i}.md`,
+    }));
+    electronStub('tabsState').mockReturnValue({ tabs: many, activeId: 't0' });
+    const el = mount();
+    await flush();
+
+    const strip = el.querySelector('.tab-strip') as HTMLElement;
+    Object.defineProperty(strip, 'clientWidth', { configurable: true, get: () => 200 });
+    Object.defineProperty(strip, 'scrollWidth', { configurable: true, get: () => 800 });
+    Object.defineProperty(strip, 'scrollLeft', { configurable: true, writable: true, value: 0 });
+    strip.dispatchEvent(new Event('scroll'));
+    await flush();
+
+    // 标签自身的滚动箭头仍在标签栏里（溢出时出现）
+    expect(el.querySelector('.tab-bar .tab-scroller .tab-scroll-right')).not.toBeNull();
+    expect(el.querySelector('.tab-bar .tab-scroller .tab-scroll-left')).toBeNull();
+
+    await openActions(el);
+    const menu = el.querySelector('.actions-menu') as HTMLElement;
+    expect(menu).not.toBeNull();
+    expect(menu.querySelector('.tab-scroll')).toBeNull();
+    expect(menu.querySelector('.tab-scroll-left')).toBeNull();
+    expect(menu.querySelector('.tab-scroll-right')).toBeNull();
+    expect(menu.querySelectorAll('.tab-scroll')).toHaveLength(0);
+
+    // 「源码」项不再是左右尖括号的箭头造型，而是带折角的文档页图标
+    const sourceGlyph = menu.querySelector('[data-action="source"] .action-glyph') as SVGElement;
+    expect(sourceGlyph).not.toBeNull();
+    const paths = [...sourceGlyph.querySelectorAll('path')].map((p) => p.getAttribute('d') ?? '');
+    expect(paths.length).toBeGreaterThanOrEqual(2);
+    expect(paths[0]).toMatch(/z$/i);
+    expect(paths.join(' ')).not.toContain('M6 3.5');
   });
 
   it('设置页不能导出，菜单里的设置仍可点', async () => {

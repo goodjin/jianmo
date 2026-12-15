@@ -85,9 +85,9 @@
       @new="onNewTab"
     >
       <template #tools>
-        <!-- 右侧只留三点下拉菜单：阅读组、编辑组、导出组、设置组都收进去，分组固定显示，不可用置灰。 -->
+        <!-- 右侧只留三点下拉菜单：所有动作直接排一列，不可用置灰。 -->
         <div
-          ref="actionsSplitRef"
+          ref="exportSplitRef"
           class="actions-split"
           @mouseenter="onExportEnter"
           @mouseleave="onExportLeave"
@@ -109,7 +109,6 @@
             </svg>
           </button>
           <div v-if="exportOpen" id="actions-menu" class="actions-menu" role="menu" aria-label="菜单">
-            <p class="actions-group-title" aria-hidden="true">阅读</p>
             <button
               type="button"
               class="action-item"
@@ -168,7 +167,6 @@
               </svg>
               目录
             </button>
-            <p class="actions-group-title" aria-hidden="true">编辑</p>
             <button
               type="button"
               class="action-item"
@@ -223,7 +221,9 @@
                 <circle cx="8" cy="8" r="1.6" />
               </svg>
               <svg v-else class="action-glyph" viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M6 3.5 2.8 8 6 12.5M10 3.5 13.2 8 10 12.5" />
+                <path d="M4.2 2.2h5l2.6 2.6v9H4.2z" />
+                <path d="M9.2 2.2v2.6h2.6" />
+                <path d="M6 8h4M6 10.3h4" />
               </svg>
               {{ sourceLabel }}
             </button>
@@ -246,7 +246,6 @@
               :title="editTitle"
               @click="onMenuEdit"
             >编辑</button>
-            <p class="actions-group-title" aria-hidden="true">导出</p>
             <button
               type="button"
               class="action-item"
@@ -265,7 +264,6 @@
               :disabled="exporting || isSettingsTab"
               @click="onPickExport('html')"
             >导出 HTML</button>
-            <p class="actions-group-title" aria-hidden="true">设置</p>
             <button
               type="button"
               class="action-item tab-settings"
@@ -2535,6 +2533,21 @@ html, body, #app {
   padding: 8px 16px;
   border-radius: 0;
   cursor: pointer;
+}
+.action-glyph {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+  display: block;
+  overflow: visible;
+}
+.action-glyph path,
+.action-glyph circle {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .action-item:hover { background: var(--markly-surfaceHover, #eaeef2); }
 .action-item:disabled { opacity: 0.45; cursor: default; }

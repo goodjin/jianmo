@@ -224,6 +224,68 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
     );
   }
 
+  it('文件右键菜单的 top/left 是有效像素并贴近点击位置，不会算出 NaN 掉到视口外', async () => {
+    install({ listFileTree: fakeList() });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+
+    const row = el.querySelector('[data-path="/docs/notes/b.md"]') as HTMLElement;
+    row.dispatchEvent(
+      new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        clientX: 320,
+        clientY: 240,
+      })
+    );
+    await flush();
+
+    const menu = document.body.querySelector('.tree-menu') as HTMLElement;
+    expect(menu).not.toBeNull();
+    const top = Number.parseFloat(menu.style.top);
+    const left = Number.parseFloat(menu.style.left);
+    expect(Number.isFinite(top)).toBe(true);
+    expect(Number.isFinite(left)).toBe(true);
+    expect(left).toBe(320);
+    expect(top).toBe(240);
+    expect(top).toBeGreaterThanOrEqual(0);
+    expect(left).toBeGreaterThanOrEqual(0);
+    expect(top + 188).toBeLessThanOrEqual(window.innerHeight);
+    expect(left + 220).toBeLessThanOrEqual(window.innerWidth);
+  });
+
+  it('在窗口右下角右键时菜单向上收进视口，仍保持有效位置', async () => {
+    install({ listFileTree: fakeList() });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+
+    const row = el.querySelector('[data-path="/docs/notes/b.md"]') as HTMLElement;
+    const clickX = window.innerWidth - 4;
+    const clickY = window.innerHeight - 4;
+    row.dispatchEvent(
+      new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        clientX: clickX,
+        clientY: clickY,
+      })
+    );
+    await flush();
+
+    const menu = document.body.querySelector('.tree-menu') as HTMLElement;
+    expect(menu).not.toBeNull();
+    const top = Number.parseFloat(menu.style.top);
+    const left = Number.parseFloat(menu.style.left);
+    expect(Number.isFinite(top)).toBe(true);
+    expect(Number.isFinite(left)).toBe(true);
+    // 底部右键：菜单顶边向上收，整个菜单留在视口内
+    expect(top).toBeLessThan(clickY);
+    expect(top + 188).toBeLessThanOrEqual(window.innerHeight);
+    expect(top).toBeGreaterThanOrEqual(0);
+    expect(left + 220).toBeLessThanOrEqual(window.innerWidth);
+    expect(left).toBeGreaterThanOrEqual(0);
+  });
+
   it('文件右键菜单可以复制路径、文件名，并在 Finder 中显示', async () => {
     const copyExactText = vi.fn(async () => true);
     const revealInFolder = vi.fn(async () => true);
