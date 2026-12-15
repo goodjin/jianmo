@@ -51,14 +51,12 @@
         @mousedown.stop
         @contextmenu.prevent
       >
-        <template v-if="!menu.confirming">
-          <button type="button" role="menuitem" @click="copyFileName">复制{{ menu.kind === 'dir' ? '文件夹名' : '文件名' }}</button>
-          <button type="button" role="menuitem" @click="copyFullPath">复制{{ menu.kind === 'dir' ? '文件夹路径' : '文件路径' }}</button>
-          <button type="button" role="menuitem" @click="beginRename">重命名{{ menu.kind === 'dir' ? '文件夹' : '文件' }}</button>
-          <button type="button" role="menuitem" @click="revealInFinder">打开所在文件夹</button>
-          <button type="button" role="menuitem" @click="showFileInfo">查看文件信息</button>
-          <button type="button" role="menuitem" class="tree-menu-danger" @click="askTrash">删除{{ menu.kind === 'dir' ? '文件夹' : '文件' }}</button>
-        </template>
+        <button type="button" role="menuitem" @click="copyFileName">复制{{ menu.kind === 'dir' ? '文件夹名' : '文件名' }}</button>
+        <button type="button" role="menuitem" @click="copyFullPath">复制{{ menu.kind === 'dir' ? '文件夹路径' : '文件路径' }}</button>
+        <button type="button" role="menuitem" @click="beginRename">重命名{{ menu.kind === 'dir' ? '文件夹' : '文件' }}</button>
+        <button type="button" role="menuitem" @click="revealInFinder">打开所在文件夹</button>
+        <button type="button" role="menuitem" @click="showFileInfo">查看文件信息</button>
+        <button type="button" role="menuitem" class="tree-menu-danger" @click="askTrash">删除{{ menu.kind === 'dir' ? '文件夹' : '文件' }}</button>
       </div>
     </Teleport>
     <Teleport to="body">
@@ -73,7 +71,7 @@
           role="dialog"
           aria-label="删除确认"
           @mousedown.stop
-          @keydown.esc.prevent="cancelTrash"
+          @keydown.esc="onTrashDialogKeydown"
         >
           <p class="file-tree-trash-message">要把{{ trashTarget.kind === 'dir' ? '文件夹' : '文件' }}「{{ trashTarget.name }}」移到废纸篓吗？</p>
           <p v-if="trashError" class="file-tree-trash-error" role="alert">{{ trashError }}</p>
@@ -160,6 +158,15 @@ const trashBusy = ref(false);
 const trashError = ref('');
 /** 请求序号：异步回来时只认还开着且目标没变的那一次，过期的回包一律丢弃。 */
 let trashSeq = 0;
+/** 删除确认框自己消费了一次 Esc：document 级 keydown 冒泡回来时直接忽略，不波及后台新建/重命名。 */
+let trashEscHandled = false;
+
+/** 删除确认框上的 Esc：非执行中才关，并标记这次 Esc 已被确认框消费。 */
+function onTrashDialogKeydown(ev: KeyboardEvent): void {
+  if (ev.key !== 'Escape' || trashBusy.value) return;
+  trashEscHandled = true;
+  cancelTrash();
+}
 const renamingPath = ref('');
 const renameDraft = ref('');
 const renameError = ref('');
@@ -659,6 +666,12 @@ function onDocPointerDown(ev: MouseEvent): void {
 function onDocKeyDown(ev: KeyboardEvent): void {
   if (ev.key !== 'Escape') return;
   // Esc 一次只关一层：最上层的删除确认框先关，它开着时右键菜单必然已经关闭。
+  // 删除确认框在 @keydown.esc 上处理并置 trashEscHandled；这次 Esc 会冒泡到 document，
+  // 这里看到标记就忽略，不会继续往下取消后台的新建/重命名输入框。
+  if (trashEscHandled) {
+    trashEscHandled = false;
+    return;
+  }
   if (trashTarget.value) {
     if (!trashBusy.value) cancelTrash();
     return;
@@ -668,8 +681,9 @@ function onDocKeyDown(ev: KeyboardEvent): void {
     closeMenu();
     return;
   }
-  // 不取消重命名：改名输入框失焦由 blur 提交，取消只走输入框上的 Esc。
+  // 取消重命名：改名输入框失焦由 blur 提交，取消只走 Esc（与基线一致）。
   if (renamingPath.value) {
+    cancelRename();
     return;
   }
   if (creatingPath.value) {
@@ -875,15 +889,6 @@ onUnmounted(() => {
 }
 .tree-menu-danger {
   color: var(--markly-error, #cf222e);
-}
-.tree-menu-error {
-  margin: 0;
-  padding: 6px 10px;
-  font-size: 12px;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-  color: var(--markly-error, #cf222e);
-  padding-top: 0;
 }
 /* 删除确认：居中模态，带遮罩，结构/样式对齐 FileInfoDialog。 */
 .file-tree-trash-backdrop {

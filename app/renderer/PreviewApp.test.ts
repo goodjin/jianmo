@@ -214,6 +214,56 @@ describe('PreviewApp 顶栏与大纲', () => {
     );
   });
 
+  it('菜单去掉后退/前进后，Alt+←/→ 仍能后退/前进阅读位置', async () => {
+    const el = mount();
+    await flush();
+    const markdown = '# 标题一\n\n## 小节\n\n正文';
+    pushMsg('CONTENT_UPDATE', { content: markdown });
+    pushMsg('PREVIEW_HTML', { html: '<h2 id="小节">小节</h2>' });
+    await flush();
+
+    const frame = el.querySelector('iframe') as HTMLIFrameElement;
+    const posted: unknown[] = [];
+    const post = vi.fn((msg: unknown) => posted.push(msg));
+    Object.defineProperty(frame, 'contentWindow', { configurable: true, value: { postMessage: post } });
+
+    // 点目录标题 → 记录一次阅读位置跳转（from=当前，to=标题）
+    const row = [...el.querySelectorAll('.doc-outline-row')].find((node) => node.textContent?.includes('小节'));
+    expect(row).toBeTruthy();
+    (row as HTMLElement).click();
+    await new Promise((r) => setTimeout(r, 130));
+    await flush();
+
+    // 模拟 iframe 回报这次跳转，pushNavJump 落栈，canNavBack 变 true
+    const frameWindow = frame.contentWindow as unknown as { postMessage: unknown };
+    void frameWindow;
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        data: { type: 'MARKLY_NAV_JUMP', snippet: '小节', ratio: 0.5, reason: 'outline' },
+        source: frame.contentWindow,
+      })
+    );
+    await flush();
+
+    posted.length = 0;
+    // Alt+←：后退到跳转前的位置
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true, bubbles: true }));
+    await flush();
+    expect(post).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'MARKLY_PLACE_RESTORE' }),
+      '*'
+    );
+
+    posted.length = 0;
+    // Alt+→：再前进回到标题
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true, bubbles: true }));
+    await flush();
+    expect(post).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'MARKLY_PLACE_RESTORE' }),
+      '*'
+    );
+  });
+
   it('收起目录后列表消失，并记住这个选择', async () => {
     const storeSet = vi.fn();
     (window as unknown as { electron: ElectronAppBridge }).electron.storeSet = storeSet;

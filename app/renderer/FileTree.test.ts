@@ -784,6 +784,14 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
     expect(el.querySelector('[data-path="/docs/notes/b.md"]')).toBeNull();
     expect(el.querySelectorAll('[data-path="/docs/notes/b2.md"].tree-row')).toHaveLength(1);
     expect(el.querySelector('.tree-rename')).toBeNull();
+
+    // 文件夹同理：共用 FileTreeNode，编辑态同一路径也只渲染一条 .tree-row
+    openFileMenu(el, '/docs');
+    await flush();
+    menuItems()[2]!.click();
+    await flush();
+    expect(el.querySelectorAll('[data-path="/docs"].tree-row')).toHaveLength(1);
+    expect(el.querySelector('.tree-row.renaming[data-path="/docs"]')).not.toBeNull();
   });
 
   it('beginCreateInDir 目标目录已折叠时仍展开并显示输入框', async () => {
