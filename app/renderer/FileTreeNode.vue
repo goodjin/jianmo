@@ -4,8 +4,8 @@
     role="treeitem"
     :aria-expanded="entry.kind === 'dir' ? String(open) : undefined"
   >
+    <template v-if="renaming">
     <div
-      v-if="renaming"
       class="tree-row renaming"
       :style="{ paddingLeft: 8 + depth * 14 + 'px' }"
       :data-path="entry.path"
@@ -24,9 +24,10 @@
         @blur="onCommitRename"
       />
     </div>
-    <p v-if="renaming && renameError" class="tree-rename-error">{{ renameError }}</p>
+      <p v-if="renameError" class="tree-rename-error">{{ renameError }}</p>
+    </template>
     <button
-      v-else
+      v-if="!renaming"
       type="button"
       class="tree-row"
       :class="rowClass"

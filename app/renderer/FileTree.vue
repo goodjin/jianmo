@@ -51,26 +51,40 @@
         @mousedown.stop
         @contextmenu.prevent
       >
-        <template v-if="!menu.confirming">
-          <button type="button" role="menuitem" @click="copyFileName">复制{{ menu.kind === 'dir' ? '文件夹名' : '文件名' }}</button>
-          <button type="button" role="menuitem" @click="copyFullPath">复制{{ menu.kind === 'dir' ? '文件夹路径' : '文件路径' }}</button>
-          <button type="button" role="menuitem" @click="beginRename">重命名{{ menu.kind === 'dir' ? '文件夹' : '文件' }}</button>
-          <button type="button" role="menuitem" @click="revealInFinder">打开所在文件夹</button>
-          <button type="button" role="menuitem" @click="showFileInfo">查看文件信息</button>
-          <button type="button" role="menuitem" class="tree-menu-danger" @click="askTrash">删除{{ menu.kind === 'dir' ? '文件夹' : '文件' }}</button>
-        </template>
-        <template v-else>
-          <p class="tree-menu-confirm">要把{{ menu.kind === 'dir' ? '文件夹' : '文件' }}「{{ menu.name }}」移到废纸篓吗？</p>
-          <p v-if="menu.error" class="tree-menu-error">{{ menu.error }}</p>
-          <button
-            type="button"
-            role="menuitem"
-            class="tree-menu-danger"
-            :disabled="menu.busy"
-            @click="confirmTrash"
-          >{{ menu.busy ? '正在移到废纸篓…' : '移到废纸篓' }}</button>
-          <button type="button" role="menuitem" :disabled="menu.busy" @click="closeMenu">取消</button>
-        </template>
+        <button type="button" role="menuitem" @click="copyFileName">复制{{ menu.kind === 'dir' ? '文件夹名' : '文件名' }}</button>
+        <button type="button" role="menuitem" @click="copyFullPath">复制{{ menu.kind === 'dir' ? '文件夹路径' : '文件路径' }}</button>
+        <button type="button" role="menuitem" @click="beginRename">重命名{{ menu.kind === 'dir' ? '文件夹' : '文件' }}</button>
+        <button type="button" role="menuitem" @click="revealInFinder">打开所在文件夹</button>
+        <button type="button" role="menuitem" @click="showFileInfo">查看文件信息</button>
+        <button type="button" role="menuitem" class="tree-menu-danger" @click="askTrash">删除{{ menu.kind === 'dir' ? '文件夹' : '文件' }}</button>
+      </div>
+    </Teleport>
+    <Teleport to="body">
+      <div
+        v-if="trashTarget"
+        class="file-tree-trash-backdrop"
+        role="presentation"
+        @mousedown.self="cancelTrash"
+      >
+        <div
+          class="file-tree-trash-dialog"
+          role="dialog"
+          aria-label="删除确认"
+          @mousedown.stop
+          @keydown.esc="onTrashDialogKeydown"
+        >
+          <p class="file-tree-trash-message">要把{{ trashTarget.kind === 'dir' ? '文件夹' : '文件' }}「{{ trashTarget.name }}」移到废纸篓吗？</p>
+          <p v-if="trashError" class="file-tree-trash-error" role="alert">{{ trashError }}</p>
+          <div class="file-tree-trash-actions">
+            <button type="button" class="trash-cancel" :disabled="trashBusy" @click="cancelTrash">取消</button>
+            <button
+              type="button"
+              class="trash-confirm tree-menu-danger"
+              :disabled="trashBusy"
+              @click="confirmTrash"
+            >{{ trashBusy ? '正在移到废纸篓…' : '移到废纸篓' }}</button>
+          </div>
+        </div>
       </div>
     </Teleport>
     <FileInfoDialog
@@ -130,12 +144,29 @@ interface FileMenuState {
   kind: 'dir' | 'file';
   x: number;
   y: number;
-  confirming: boolean;
-  busy: boolean;
-  error: string;
+}
+
+interface TrashState {
+  path: string;
+  name: string;
+  kind: 'dir' | 'file';
 }
 
 const menu = ref<FileMenuState | null>(null);
+const trashTarget = ref<TrashState | null>(null);
+const trashBusy = ref(false);
+const trashError = ref('');
+/** 请求序号：异步回来时只认还开着且目标没变的那一次，过期的回包一律丢弃。 */
+let trashSeq = 0;
+/** 删除确认框自己消费了一次 Esc：document 级 keydown 冒泡回来时直接忽略，不波及后台新建/重命名。 */
+let trashEscHandled = false;
+
+/** 删除确认框上的 Esc：非执行中才关，并标记这次 Esc 已被确认框消费。 */
+function onTrashDialogKeydown(ev: KeyboardEvent): void {
+  if (ev.key !== 'Escape' || trashBusy.value) return;
+  trashEscHandled = true;
+  cancelTrash();
+}
 const renamingPath = ref('');
 const renameDraft = ref('');
 const renameError = ref('');
@@ -320,9 +351,6 @@ function openFileMenu(entry: FileTreeEntry, x: number, y: number): void {
     path: entry.path,
     name: entry.name,
     kind: entry.kind,
-    confirming: false,
-    busy: false,
-    error: '',
     ...placed,
   };
 }
@@ -337,22 +365,43 @@ function forgetPath(target: string): void {
 
 function askTrash(): void {
   const current = menu.value;
-  if (!current || current.confirming) return;
-  const placed = placeMenu(current.x, current.y, 132);
-  menu.value = { ...current, confirming: true, busy: false, error: '', ...placed };
+  if (!current) return;
+  closeMenu();
+  trashSeq += 1;
+  trashTarget.value = { path: current.path, name: current.name, kind: current.kind };
+  trashBusy.value = false;
+  trashError.value = '';
+}
+
+function cancelTrash(): void {
+  if (trashBusy.value) return;
+  trashSeq += 1;
+  trashTarget.value = null;
+  trashBusy.value = false;
+  trashError.value = '';
+}
+
+function closeTrashDialog(): void {
+  trashTarget.value = null;
+  trashBusy.value = false;
+  trashError.value = '';
 }
 
 async function confirmTrash(): Promise<void> {
-  const current = menu.value;
-  if (!current?.confirming || current.busy) return;
-  menu.value = { ...current, busy: true, error: '' };
+  const current = trashTarget.value;
+  if (!current || trashBusy.value) return;
+  const seq = ++trashSeq;
+  trashBusy.value = true;
+  trashError.value = '';
   const result = parseTrashResult(await electronApp()?.trashFile?.(current.path));
-  if (!menu.value || menu.value.path !== current.path || !menu.value.confirming) return;
+  // 异步回来时用户可能已经取消或换了对象，只认还开着且目标没变的那一次。
+  if (seq !== trashSeq || !trashTarget.value || trashTarget.value.path !== current.path) return;
   if (!result.ok) {
-    menu.value = { ...menu.value, busy: false, error: result.error };
+    trashBusy.value = false;
+    trashError.value = result.error;
     return;
   }
-  closeMenu();
+  closeTrashDialog();
   forgetPath(current.path);
   const parent = parentDir(current.path);
   if (parent) await fetchDir(parent);
@@ -609,20 +658,30 @@ async function commitCreate(): Promise<void> {
 }
 
 function onDocPointerDown(ev: MouseEvent): void {
-  // 只收起浮层，不取消重命名：改名输入框失焦由 blur 提交，点击别处即提交。
-  // 取消只走 Esc（见 onDocKeyDown）。
+  // 只收起右键菜单浮层；删除确认框自己管点遮罩取消（它的 mousedown.self 会处理）。
   const target = ev.target;
   if (target instanceof Node && document.querySelector('.tree-menu')?.contains(target)) return;
   closeMenu();
 }
 function onDocKeyDown(ev: KeyboardEvent): void {
   if (ev.key !== 'Escape') return;
-  // Esc 一次只关一层：菜单开着时只关菜单，不连带取消正在输入的重命名/新建/信息弹窗。
+  // Esc 一次只关一层：最上层的删除确认框先关，它开着时右键菜单必然已经关闭。
+  // 删除确认框在 @keydown.esc 上处理并置 trashEscHandled；这次 Esc 会冒泡到 document，
+  // 这里看到标记就忽略，不会继续往下取消后台的新建/重命名输入框。
+  if (trashEscHandled) {
+    trashEscHandled = false;
+    return;
+  }
+  if (trashTarget.value) {
+    if (!trashBusy.value) cancelTrash();
+    return;
+  }
+  // 没有确认框时，按优先级取消一个浮层：菜单 > 重命名 > 新建 > 信息弹窗。
   if (menu.value) {
     closeMenu();
     return;
   }
-  // 没有菜单时，按优先级取消一个浮层：重命名 > 新建 > 信息弹窗。
+  // 取消重命名：改名输入框失焦由 blur 提交，取消只走 Esc（与基线一致）。
   if (renamingPath.value) {
     cancelRename();
     return;
@@ -730,6 +789,7 @@ onUnmounted(() => {
   document.removeEventListener('keydown', onDocKeyDown);
   stopRootWatch?.();
   stopRootWatch = undefined;
+  closeTrashDialog();
   closeFileInfo();
 });
 </script>
@@ -830,17 +890,65 @@ onUnmounted(() => {
 .tree-menu-danger {
   color: var(--markly-error, #cf222e);
 }
-.tree-menu-confirm,
-.tree-menu-error {
+/* 删除确认：居中模态，带遮罩，结构/样式对齐 FileInfoDialog。 */
+.file-tree-trash-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 20, 26, 0.42);
+}
+.file-tree-trash-dialog {
+  width: min(420px, calc(100vw - 48px));
+  border-radius: var(--app-radius-md, 10px);
+  background: var(--markly-background, #fff);
+  border: 1px solid var(--markly-border-color, #d0d7de);
+  box-shadow: 0 12px 40px rgba(15, 20, 26, 0.28);
+  overflow: hidden;
+  padding: 14px 16px 16px;
+}
+.file-tree-trash-message {
   margin: 0;
-  padding: 6px 10px;
-  font-size: 12px;
-  line-height: 1.45;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--markly-text, #1f2328);
   overflow-wrap: anywhere;
 }
-.tree-menu-error {
+.file-tree-trash-error {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
   color: var(--markly-error, #cf222e);
-  padding-top: 0;
+  overflow-wrap: anywhere;
+}
+.file-tree-trash-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+.file-tree-trash-actions button {
+  padding: 5px 12px;
+  border: 1px solid var(--markly-border-color, #d0d7de);
+  border-radius: var(--app-radius-sm, 6px);
+  background: var(--markly-background, #fff);
+  color: var(--markly-text, #24292e);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.file-tree-trash-actions button:hover:not(:disabled) {
+  background: var(--markly-surfaceHover, #eaeef2);
+}
+.file-tree-trash-actions button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.file-tree-trash-actions .tree-menu-danger {
+  color: var(--markly-error, #cf222e);
 }
 .tree-create-row {
   display: flex;
