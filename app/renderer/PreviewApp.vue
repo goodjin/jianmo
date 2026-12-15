@@ -113,36 +113,6 @@
               type="button"
               class="action-item"
               role="menuitem"
-              data-action="back"
-              :disabled="!showReadingNav || !canNavBack"
-              title="后退到上一个阅读位置（Alt+←）"
-              @click="onMenuBack"
-            >
-              <svg class="action-glyph" viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M13 8H3.2" />
-                <path d="M7.4 3.6 3.2 8l4.2 4.4" />
-              </svg>
-              后退
-            </button>
-            <button
-              type="button"
-              class="action-item"
-              role="menuitem"
-              data-action="forward"
-              :disabled="!showReadingNav || !canNavForward"
-              title="前进到下一个阅读位置（Alt+→）"
-              @click="onMenuForward"
-            >
-              <svg class="action-glyph" viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M3 8h9.8" />
-                <path d="M8.6 3.6l4.2 4.4-4.2 4.4" />
-              </svg>
-              前进
-            </button>
-            <button
-              type="button"
-              class="action-item"
-              role="menuitem"
               data-action="search"
               :disabled="isSettingsTab || editing || sourceOpen"
               title="文内搜索（⌘/Ctrl+F）"
@@ -1643,16 +1613,6 @@ function onExportButtonClick(): void {
 function runMenuAction(run: () => void): void {
   closeExportMenu();
   run();
-}
-
-function onMenuBack(): void {
-  if (!showReadingNav.value || !canNavBack.value) return;
-  runMenuAction(onNavBack);
-}
-
-function onMenuForward(): void {
-  if (!showReadingNav.value || !canNavForward.value) return;
-  runMenuAction(onNavForward);
 }
 
 function onMenuSearch(): void {

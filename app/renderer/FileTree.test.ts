@@ -217,6 +217,14 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
     return [...document.body.querySelectorAll('.tree-menu button')] as HTMLButtonElement[];
   }
 
+  function trashDialog(): HTMLElement | null {
+    return document.body.querySelector('.file-tree-trash-dialog') as HTMLElement | null;
+  }
+
+  function trashActions(): HTMLButtonElement[] {
+    return [...(trashDialog()?.querySelectorAll('button') ?? [])] as HTMLButtonElement[];
+  }
+
   function openFileMenu(el: HTMLElement, filePath: string): void {
     const row = el.querySelector(`[data-path="${filePath}"]`) as HTMLElement;
     row.dispatchEvent(
@@ -356,11 +364,20 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
     clickMenu('删除文件');
     await flush();
     expect(trashFile).not.toHaveBeenCalled();
-    expect(document.body.querySelector('.tree-menu-confirm')?.textContent).toBe('要把文件「b.md」移到废纸篓吗？');
+    // 确认改成居中模态：右键菜单先关闭，弹带遮罩的 dialog
+    expect(document.body.querySelector('.tree-menu')).toBeNull();
+    const dialog = trashDialog();
+    expect(dialog).not.toBeNull();
+    expect(dialog!.getAttribute('role')).toBe('dialog');
+    const backdrop = document.body.querySelector('.file-tree-trash-backdrop');
+    expect(backdrop).not.toBeNull();
+    expect(backdrop?.contains(dialog!)).toBe(true);
+    expect(dialog?.textContent).toContain('要把文件「b.md」移到废纸篓吗？');
 
-    clickMenu('取消');
+    trashActions().find((btn) => btn.textContent === '取消')!.click();
     await flush();
     expect(trashFile).not.toHaveBeenCalled();
+    expect(document.body.querySelector('.file-tree-trash-dialog')).toBeNull();
     expect(document.body.querySelector('.tree-menu')).toBeNull();
     expect(el.querySelector('[data-path="/docs/notes/b.md"]')).not.toBeNull();
 
@@ -368,7 +385,7 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
     await flush();
     clickMenu('删除文件');
     await flush();
-    clickMenu('移到废纸篓');
+    trashActions().find((btn) => btn.textContent === '移到废纸篓')!.click();
     await flush();
     expect(trashFile).toHaveBeenCalledTimes(1);
     expect(trashFile).toHaveBeenCalledWith('/docs/notes/b.md');
@@ -390,13 +407,15 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
     await flush();
     clickMenu('删除文件');
     await flush();
-    clickMenu('移到废纸篓');
+    trashActions().find((btn) => btn.textContent === '移到废纸篓')!.click();
     await flush();
 
     expect(trashFile).toHaveBeenCalledWith('/docs/a.md');
-    expect(document.body.querySelector('.tree-menu-error')?.textContent).toBe('文件正在使用');
+    // 失败在对话框内显示错误，对话框保持打开，文件还在
+    expect(trashDialog()).not.toBeNull();
+    expect(trashDialog()?.querySelector('.file-tree-trash-error')?.textContent).toBe('文件正在使用');
     expect(el.querySelector('[data-path="/docs/a.md"]')).not.toBeNull();
-    expect(menuItems().some((btn) => btn.textContent === '移到废纸篓')).toBe(true);
+    expect(trashActions().some((btn) => btn.textContent === '移到废纸篓')).toBe(true);
   });
 
   it('确认时按 Esc 或点外面会取消，不会删除', async () => {
@@ -409,19 +428,91 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
     await flush();
     clickMenu('删除文件');
     await flush();
+    expect(trashDialog()).not.toBeNull();
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await flush();
-    expect(document.body.querySelector('.tree-menu')).toBeNull();
+    expect(document.body.querySelector('.file-tree-trash-dialog')).toBeNull();
     expect(trashFile).not.toHaveBeenCalled();
 
     openFileMenu(el, '/docs/a.md');
     await flush();
     clickMenu('删除文件');
     await flush();
-    document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    // 点遮罩取消（点对话框内部不取消）
+    const backdrop = document.body.querySelector('.file-tree-trash-backdrop') as HTMLElement;
+    backdrop.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     await flush();
-    expect(document.body.querySelector('.tree-menu')).toBeNull();
+    expect(document.body.querySelector('.file-tree-trash-dialog')).toBeNull();
     expect(trashFile).not.toHaveBeenCalled();
+
+    openFileMenu(el, '/docs/a.md');
+    await flush();
+    clickMenu('删除文件');
+    await flush();
+    trashDialog()!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    await flush();
+    expect(document.body.querySelector('.file-tree-trash-dialog')).not.toBeNull();
+    expect(trashFile).not.toHaveBeenCalled();
+  });
+
+  it('删除确认对话框执行中按钮禁用且不可关闭，失败保留错误，成功只关对话框', async () => {
+    let resolveTrash: ((value: { ok: boolean; path: string; error: string }) => void) | undefined;
+    const trashFile = vi.fn(
+      () =>
+        new Promise<{ ok: boolean; path: string; error: string }>((resolve) => {
+          resolveTrash = (value) => {
+            if (value.ok) trashed = true;
+            resolve(value);
+          };
+        })
+    );
+    let trashed = false;
+    const listFileTree = vi.fn(async (dir: string) => {
+      if (trashed && dir === '/docs') {
+        return { dir, entries: [{ name: 'notes', path: '/docs/notes', kind: 'dir' as const }], error: '' };
+      }
+      return TREE[dir] ?? { dir, entries: [], error: '' };
+    });
+    install({ listFileTree, trashFile });
+    const el = mount({ activePath: '/docs/a.md' });
+    await flush();
+
+    openFileMenu(el, '/docs/a.md');
+    await flush();
+    clickMenu('删除文件');
+    await flush();
+    const actions = trashActions();
+    const confirmBtn = actions.find((btn) => btn.textContent === '移到废纸篓') as HTMLButtonElement;
+    const cancelBtn = actions.find((btn) => btn.textContent === '取消') as HTMLButtonElement;
+    confirmBtn.click();
+    await flush();
+    // 执行中：按钮禁用（文案变「正在移到废纸篓…」），Esc/遮罩都关不掉
+    const busyConfirm = trashActions().find((btn) => btn.textContent === '正在移到废纸篓…');
+    expect(busyConfirm).toBeTruthy();
+    expect(busyConfirm!.disabled).toBe(true);
+    expect(trashActions().find((btn) => btn.textContent === '取消')!.disabled).toBe(true);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    (document.body.querySelector('.file-tree-trash-backdrop') as HTMLElement).dispatchEvent(
+      new MouseEvent('mousedown', { bubbles: true })
+    );
+    await flush();
+    expect(trashDialog()).not.toBeNull();
+    expect(trashFile).toHaveBeenCalledTimes(1);
+
+    resolveTrash?.({ ok: false, path: '/docs/a.md', error: '文件正在使用' });
+    await flush();
+    expect(trashDialog()).not.toBeNull();
+    expect(trashDialog()?.querySelector('.file-tree-trash-error')?.textContent).toBe('文件正在使用');
+    expect(el.querySelector('[data-path="/docs/a.md"]')).not.toBeNull();
+
+    // 失败后重新确认：成功则只关对话框，文件从树里消失
+    trashActions().find((btn) => btn.textContent === '移到废纸篓')!.click();
+    await flush();
+    resolveTrash?.({ ok: true, path: '/docs/a.md', error: '' });
+    await flush();
+    expect(document.body.querySelector('.file-tree-trash-dialog')).toBeNull();
+    expect(el.querySelector('[data-path="/docs/a.md"]')).toBeNull();
+    expect(listFileTree).toHaveBeenCalledWith('/docs');
   });
 
   it('点菜单外面或按 Esc 会收起；文件夹右键也出现同一组菜单', async () => {
@@ -528,8 +619,8 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
     await flush();
     clickMenu('删除文件夹');
     await flush();
-    expect(document.body.querySelector('.tree-menu-confirm')?.textContent).toContain('文件夹');
-    clickMenu('移到废纸篓');
+    expect(trashDialog()?.querySelector('.file-tree-trash-message')?.textContent).toContain('文件夹');
+    trashActions().find((btn) => btn.textContent === '移到废纸篓')!.click();
     await flush();
     expect(trashFile).toHaveBeenCalledWith('/docs2');
     expect(document.body.querySelector('.tree-menu')).toBeNull();
@@ -563,6 +654,8 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
     await flush();
     const input = el.querySelector('.tree-rename') as HTMLInputElement;
     expect(input.value).toBe('b.md');
+    // 重命名编辑中同一路径只渲染一条 .tree-row（输入行）
+    expect(el.querySelectorAll('[data-path="/docs/notes/b.md"].tree-row')).toHaveLength(1);
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await flush();
     expect(renameFile).not.toHaveBeenCalled();
@@ -640,6 +733,56 @@ describe('FileTree（树根由主进程给定，默认是用户目录）', () =>
     again.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await flush();
     expect(renameFile).toHaveBeenCalledTimes(1);
+    expect(el.querySelector('.tree-rename')).toBeNull();
+  });
+
+  it('重命名编辑中同一路径只有一条 .tree-row，提交后只剩新路径，错误态不重复', async () => {
+    let renamed = false;
+    const listFileTree = vi.fn(async (dir: string) => {
+      if (renamed && dir === '/docs/notes') {
+        return {
+          dir,
+          entries: [{ name: 'b2.md', path: '/docs/notes/b2.md', kind: 'file' as const }],
+          error: '',
+        };
+      }
+      return TREE[dir] ?? { dir, entries: [], error: '' };
+    });
+    const renameFile = vi.fn(async (from: string, name: string) => {
+      if (name === 'b/x.md') return { ok: false, path: from, error: '文件名不能包含斜杠' };
+      renamed = true;
+      return { ok: true, path: '/docs/notes/b2.md', error: '' };
+    });
+    install({ listFileTree, renameFile });
+    const el = mount({ activePath: '/docs/notes/b.md' });
+    await flush();
+
+    openFileMenu(el, '/docs/notes/b.md');
+    await flush();
+    menuItems()[2]!.click();
+    await flush();
+    // 编辑中：同一路径只有一条 .tree-row（输入行），不再出现普通按钮行
+    expect(el.querySelectorAll('[data-path="/docs/notes/b.md"].tree-row')).toHaveLength(1);
+    expect(el.querySelector('.tree-row.renaming[data-path="/docs/notes/b.md"]')).not.toBeNull();
+
+    // 校验错误态：仍只有一条行，错误文本跟在输入行后，普通按钮行不回来
+    const input = el.querySelector('.tree-rename') as HTMLInputElement;
+    input.value = 'b/x.md';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await flush();
+    expect(renameFile).not.toHaveBeenCalled();
+    expect(el.querySelector('.tree-rename-error')?.textContent).toBe('文件名不能包含斜杠');
+    expect(el.querySelectorAll('[data-path="/docs/notes/b.md"].tree-row')).toHaveLength(1);
+
+    // 合法提交后只剩新路径，旧路径行消失
+    input.value = 'b2.md';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await flush();
+    expect(renameFile).toHaveBeenCalledWith('/docs/notes/b.md', 'b2.md');
+    expect(el.querySelector('[data-path="/docs/notes/b.md"]')).toBeNull();
+    expect(el.querySelectorAll('[data-path="/docs/notes/b2.md"].tree-row')).toHaveLength(1);
     expect(el.querySelector('.tree-rename')).toBeNull();
   });
 

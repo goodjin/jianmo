@@ -279,8 +279,6 @@ describe('PreviewApp 顶栏与大纲', () => {
     expect([...menu.children].every((node) => node.classList.contains('action-item'))).toBe(true);
     const items = [...menu.querySelectorAll('.action-item')].map((node) => node.textContent?.trim());
     expect(items.map((text) => text?.replace(/\s+/g, ' '))).toEqual([
-      '后退',
-      '前进',
       '文内搜索',
       '目录',
       '回退',
@@ -293,7 +291,7 @@ describe('PreviewApp 顶栏与大纲', () => {
       '导出 HTML',
       '设置',
     ]);
-    expect(menu.querySelectorAll('.action-item')).toHaveLength(13);
+    expect(menu.querySelectorAll('.action-item')).toHaveLength(11);
     const settings = menu.querySelector('.action-item[data-action="settings"]') as HTMLElement;
     expect(menu.contains(settings)).toBe(true);
     expect(settings.textContent?.trim()).toBe('设置');
@@ -320,16 +318,14 @@ describe('PreviewApp 顶栏与大纲', () => {
     expect(el.querySelector('.file-tree .file-head')).toBeNull();
   });
 
-  it('三点菜单 13 个按钮每一项恰好带一个图标，新补的 6 个图标非空', async () => {
+  it('三点菜单 11 个按钮每一项恰好带一个图标，新补的 6 个图标非空', async () => {
     const el = mount();
     await flush();
     await openActions(el);
     const menu = el.querySelector('.actions-menu') as HTMLElement;
     const items = [...menu.querySelectorAll('.action-item')] as HTMLButtonElement[];
-    expect(items).toHaveLength(13);
+    expect(items).toHaveLength(11);
     expect(items.map((item) => item.dataset.action)).toEqual([
-      'back',
-      'forward',
       'search',
       'outline',
       'undo',
@@ -379,7 +375,7 @@ describe('PreviewApp 顶栏与大纲', () => {
     expect(sourceItem.querySelector('.action-glyph')!.querySelectorAll('circle')).toHaveLength(1);
   });
 
-  it('后退/前进改用带箭杆的直箭头，回退/重做弯箭头保持不变', async () => {
+  it('回退/重做的图标与悬停提示保持原状（阅读位置后退/前进已随菜单按钮移除）', async () => {
     const el = mount();
     await flush();
     await openActions(el);
@@ -388,73 +384,14 @@ describe('PreviewApp 顶栏与大纲', () => {
       [...(menu.querySelector(`[data-action="${action}"] .action-glyph`) as SVGElement).querySelectorAll('path')].map(
         (path) => path.getAttribute('d') ?? ''
       );
-    // 同一高度上水平跨度 ≥ 5.5 的段才算箭杆；旧的单尖括号没有任何水平段
-    const shaftSpan = (d: string): number => {
-      const tokens = d.match(/[a-zA-Z]|-?\d*\.?\d+/g) ?? [];
-      let i = 0;
-      let x = 0;
-      let y = 0;
-      const points: Array<{ x: number; y: number }> = [];
-      while (i < tokens.length) {
-        const cmd = tokens[i++]!;
-        const num = () => Number(tokens[i++]);
-        if (cmd === 'M' || cmd === 'L') {
-          x = num();
-          y = num();
-          points.push({ x, y });
-        } else if (cmd === 'm' || cmd === 'l') {
-          x += num();
-          y += num();
-          points.push({ x, y });
-        } else if (cmd === 'H') {
-          x = num();
-          points.push({ x, y });
-        } else if (cmd === 'h') {
-          x += num();
-          points.push({ x, y });
-        } else if (cmd === 'V') {
-          y = num();
-          points.push({ x, y });
-        } else if (cmd === 'v') {
-          y += num();
-          points.push({ x, y });
-        } else if (cmd !== 'z' && cmd !== 'Z') {
-          break;
-        }
-      }
-      let span = 0;
-      for (let a = 0; a < points.length; a++) {
-        for (let b = a + 1; b < points.length; b++) {
-          if (Math.abs(points[a]!.y - points[b]!.y) < 1e-6) {
-            span = Math.max(span, Math.abs(points[a]!.x - points[b]!.x));
-          }
-        }
-      }
-      return span;
-    };
-    const back = ds('back');
-    const forward = ds('forward');
-    // 各两条笔画：一条水平箭杆 + 一条箭头折线
-    expect(back).toHaveLength(2);
-    expect(forward).toHaveLength(2);
-    expect(back.some((d) => shaftSpan(d) >= 5.5)).toBe(true);
-    expect(forward.some((d) => shaftSpan(d) >= 5.5)).toBe(true);
-    // 不再是旧的单尖括号造型
-    expect(back).not.toContain('M10.2 3.2 5.4 8l4.8 4.8');
-    expect(forward).not.toContain('M5.8 3.2 10.6 8 5.8 12.8');
+    // 菜单里不再有后退/前进按钮（阅读位置历史仍可用 Alt+←/Alt+→ 操作）
+    expect(menu.querySelector('[data-action="back"]')).toBeNull();
+    expect(menu.querySelector('[data-action="forward"]')).toBeNull();
     // 回退/重做仍是两条笔画的弯箭头（带圆弧），形状原样保留
     expect(ds('undo')).toEqual(['M6.2 3.4 3 6.6l3.2 3.2', 'M3.2 6.6h6.1a3.3 3.3 0 1 1 0 6.6H8']);
     expect(ds('redo')).toEqual(['M9.8 3.4 13 6.6 9.8 9.8', 'M12.8 6.6H6.7a3.3 3.3 0 1 0 0 6.6H8']);
-  });
-
-  it('后退/前进/回退/重做的悬停提示区分阅读位置历史与编辑撤销', async () => {
-    const el = mount();
-    await flush();
-    await openActions(el);
     const title = (action: string) =>
-      (el.querySelector(`.action-item[data-action="${action}"]`) as HTMLElement).getAttribute('title');
-    expect(title('back')).toBe('后退到上一个阅读位置（Alt+←）');
-    expect(title('forward')).toBe('前进到下一个阅读位置（Alt+→）');
+      (menu.querySelector(`.action-item[data-action="${action}"]`) as HTMLElement).getAttribute('title');
     expect(title('undo')).toBe('回退上一步编辑');
     expect(title('redo')).toBe('重做刚回退的编辑');
   });
