@@ -62,6 +62,11 @@ export function buildPreviewThemeCss(palette: EditorPalette, font: PreviewFontOp
       --link-color: ${c.link};
       --link-hover: ${c.linkHover};${family ? `\n      --font-body: ${family};` : ''}
     }
+    .toc {
+      --accent-soft: ${c.surface};
+      --muted-color: ${c.textSecondary};
+      --accent-color: ${c.linkHover};
+    }
     /* 导出样式把正文收成中间一条（max-width + margin:auto）。
        目录已经在预览左边，再居中的话，宽窗口上正文左侧会空出一大块。
        这里铺满内容列，只留一圈边距。导出文件不受影响。 */
