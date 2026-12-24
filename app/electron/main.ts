@@ -38,7 +38,7 @@ import {
 } from './readerPrefs';
 import { toSelectionClipboardText } from './selectionCopy';
 import { listMarkdownFilesPage } from './dirMarkdown';
-import { listFileTree } from './fileTree';
+import { listFileTree, searchFileTree } from './fileTree';
 import { filesystemRootOf } from './fileTreeModel';
 import {
   attachOversizedWindowGuard,
@@ -1210,6 +1210,14 @@ app.whenReady().then(() => {
   ipcMain.handle('app:trash-file', (_e, filePath: unknown) =>
     trashOpenedFile(typeof filePath === 'string' ? filePath : '')
   );
+  const searches = new WeakMap<Electron.WebContents, AbortController>();
+  ipcMain.handle('app:file-tree:search', ({ sender }, dir, query, showHidden) => {
+    searches.get(sender)?.abort();
+    if (typeof dir !== 'string' || typeof query !== 'string' || !query) return;
+    const controller = new AbortController();
+    searches.set(sender, controller);
+    return searchFileTree(dir, query, showHidden === true, controller.signal);
+  });
   ipcMain.handle('app:file-tree:list', (_e, dir: unknown, showHidden: unknown) => {
     // 目录树从文件系统根铺开，不再限制在曾经选过的文件夹里。
     const target = typeof dir === 'string' ? dir.trim() : '';
