@@ -5,6 +5,7 @@ import { headingNodeId, parseHeadings } from '@wv/shared/outline';
 import { chromeRadiusStyle } from '../chromeRadius';
 import PreviewApp from './PreviewApp.vue';
 import previewAppSource from './PreviewApp.vue?raw';
+import tabBarSource from './TabBar.vue?raw';
 import fileTreeSource from './FileTree.vue?raw';
 import { installVsCodeShim } from './vscodeShim';
 import {
@@ -797,6 +798,28 @@ describe('PreviewApp 顶栏与大纲', () => {
     await openActions(el);
     sourceItem = el.querySelector('[data-action="source"]') as HTMLButtonElement;
     expect(sourceItem.classList.contains('active')).toBe(true);
+  });
+
+  it('标签栏不裁切三个点菜单，只有标签列表横向滚动', async () => {
+    const style = document.createElement('style');
+    style.textContent = [tabBarSource, previewAppSource]
+      .map(source => source.match(/<style(?: scoped)?>([\s\S]*?)<\/style>/)![1])
+      .join('\n');
+    document.head.appendChild(style);
+    try {
+      const el = mount();
+      await flush();
+      el.querySelector<HTMLButtonElement>('.tab-actions')!.click();
+      await flush();
+
+      // 标签栏横向用 clip 挡溢出，纵向放开让菜单伸出；横向滚动只发生在 .tab-strip 内。
+      const bar = el.querySelector('.actions-menu')!.closest('.tab-bar')!;
+      expect(getComputedStyle(bar).overflowX).toBe('clip');
+      expect(getComputedStyle(bar).overflowY).toBe('visible');
+      expect(getComputedStyle(bar.querySelector('.tab-strip')!).overflowX).toBe('auto');
+    } finally {
+      style.remove();
+    }
   });
 
   it('三个点菜单按每一行定宽，右对齐浮在按钮下面，打开时不让系统提示盖住', async () => {

@@ -52,6 +52,24 @@ describe('sanitizeFontFamily', () => {
 });
 
 describe('buildPreviewThemeCss', () => {
+  it.each(['github-dark', 'github-light'] as const)('%s 正文目录跟随预览配色', (theme) => {
+    const palette = getEditorPalette(theme);
+    const style = document.createElement('style');
+    style.textContent = buildPreviewThemeCss(palette);
+    const toc = document.createElement('nav');
+    toc.className = 'toc';
+    document.body.append(style, toc);
+    try {
+      const css = getComputedStyle(toc);
+      expect(css.getPropertyValue('--accent-soft')).toBe(palette.colors.surface);
+      expect(css.getPropertyValue('--muted-color')).toBe(palette.colors.textSecondary);
+      expect(css.getPropertyValue('--accent-color')).toBe(palette.colors.linkHover);
+    } finally {
+      style.remove();
+      toc.remove();
+    }
+  });
+
   it('写入所选配色的各项颜色', () => {
     const css = buildPreviewThemeCss(DRACULA);
     expect(css).toContain(`--bg-color: ${DRACULA.colors.background}`);
