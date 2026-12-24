@@ -150,6 +150,10 @@ html[data-theme='dark'] .markly-app {
   outline-offset: 2px;
 }
 
+.markly-app button.action-item:focus-visible {
+  outline-offset: -3px;
+}
+
 /* 扁平菜单 / 列表行：只加按下凹陷与底色变化，不位移。 */
 .markly-app button.action-item,
 .markly-app button.font-option,

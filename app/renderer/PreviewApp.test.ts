@@ -801,7 +801,7 @@ describe('PreviewApp 顶栏与大纲', () => {
     expect(sourceItem.classList.contains('active')).toBe(true);
   });
 
-  it('标签栏不裁切三个点菜单，只有标签列表横向滚动', async () => {
+  it('标签栏不裁切三点菜单，内收高亮不改变菜单内容位置', async () => {
     const style = document.createElement('style');
     style.textContent = [tabBarSource, previewAppSource]
       .map(source => source.match(/<style(?: scoped)?>([\s\S]*?)<\/style>/)![1])
@@ -818,6 +818,14 @@ describe('PreviewApp 顶栏与大纲', () => {
       expect(getComputedStyle(bar).overflowX).toBe('clip');
       expect(getComputedStyle(bar).overflowY).toBe('visible');
       expect(getComputedStyle(bar.querySelector('.tab-strip')!).overflowX).toBe('auto');
+
+      for (const item of bar.querySelectorAll('.action-item')) {
+        const row = getComputedStyle(item);
+        expect(row.backgroundClip).toBe('padding-box');
+        expect(parseFloat(row.borderLeftWidth)).toBeGreaterThan(0);
+        expect(parseFloat(row.borderLeftWidth) + parseFloat(row.paddingLeft)).toBe(16);
+        expect(parseFloat(row.borderTopWidth) + parseFloat(row.paddingTop)).toBe(8);
+      }
     } finally {
       style.remove();
     }

@@ -2491,6 +2491,8 @@ html, body, #app {
 }
 .actions-split:has(.actions-menu) .tab-actions {
   background: var(--markly-surfaceHover, #eaeef2);
+  color: var(--markly-primary, #0969da);
+  border-color: currentColor;
 }
 .actions-dots {
   width: 18px;
@@ -2529,13 +2531,16 @@ html, body, #app {
   box-sizing: border-box;
   text-align: left;
   white-space: nowrap;
-  border: 0;
-  background: transparent;
+  /* 内收高亮，保留整行点击区域和图标位置。 */
+  border: solid transparent;
+  border-width: 1px 5px;
+  background-clip: padding-box;
+  background-color: transparent;
   color: var(--markly-text, #24292e);
   font-size: 12px;
   line-height: 1.35;
-  padding: 8px 16px;
-  border-radius: 0;
+  padding: 7px 11px;
+  border-radius: var(--app-radius-sm);
   cursor: pointer;
 }
 .action-glyph {
@@ -2553,9 +2558,12 @@ html, body, #app {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.action-item:hover { background: var(--markly-surfaceHover, #eaeef2); }
+.action-item:enabled:hover { background-color: var(--markly-surfaceHover, #eaeef2); }
 .action-item:disabled { opacity: 0.45; cursor: default; }
-.action-item.active { color: var(--markly-primary, #0969da); }
+.action-item.active {
+  color: var(--markly-primary, #0969da);
+  background-color: color-mix(in srgb, currentColor 9%, transparent);
+}
 
 .preview-area {
   grid-column: 2;
