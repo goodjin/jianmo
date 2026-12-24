@@ -2160,7 +2160,6 @@ html, body, #app {
   grid-column: 2;
   grid-row: 1;
   min-width: 0;
-  overflow: hidden;
 }
 .files-resize {
   grid-column: 1;

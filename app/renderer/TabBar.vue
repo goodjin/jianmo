@@ -147,7 +147,8 @@ watch(
   min-height: 40px;
   min-width: 0;
   box-sizing: border-box;
-  overflow: hidden;
+  /* 只在 .tab-strip 内滚动，工具菜单需要伸出标签栏。 */
+  overflow: visible;
   background: var(--markly-surface, #f6f8fa);
 }
 .tab-bar::after {
