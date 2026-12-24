@@ -17,6 +17,7 @@ import {
 import { SELECTION_COPY_TYPE } from '../electron/selectionCopy';
 import { PREVIEW_DROP } from './previewDrop';
 import { formatDocumentSource } from '../electron/sourceText';
+import { buildVisualPreviewHtml } from '../electron/visualView';
 import { APP_RADIUS } from '../chromeRadius';
 import { PLACE_ANCHOR, PLACE_READ, PLACE_RESTORE, scrollTopForSource, measureSourceBox } from '../electron/viewPlace';
 import type { ElectronAppBridge } from './electronBridge';
@@ -1297,6 +1298,36 @@ describe('PreviewApp 顶栏与大纲', () => {
     expect(el.querySelector('.source-view')).toBeNull();
     expect(el.querySelector('iframe')).not.toBeNull();
     expect(el.querySelector('.doc-outline')).not.toBeNull();
+  });
+
+  it.each([
+    ['a.svg', '<svg xmlns="http://www.w3.org/2000/svg"><circle r="12"/></svg>', 'svg', 'data:image/svg+xml'],
+    ['a.tex', 'x^2', 'math', '<msup>'],
+    ['a.mmd', 'graph LR\nA --> B', 'mermaid', 'class="mermaid markly-mermaid-await"'],
+  ] as const)('%s 从预览切换到源码和编辑时使用文件原文', async (name, raw, kind, marker) => {
+    electronStub('tabsState').mockReturnValue({
+      tabs: [{ id: 't1', kind: 'doc', title: name, filePath: '/docs/' + name }],
+      activeId: 't1',
+    });
+    const el = mount();
+    await flush();
+    pushMsg('CONTENT_UPDATE', { content: raw });
+    pushMsg('PREVIEW_HTML', { html: buildVisualPreviewHtml(raw, kind) });
+    await flush();
+    expect(el.querySelector('iframe')?.srcdoc).toContain(marker);
+    await clickAction(el, 'source');
+    await settle();
+    expect(el.querySelector('.source-view')?.textContent).toBe(raw);
+    await clickAction(el, 'source');
+    await settle();
+    expect(el.querySelector('iframe')?.srcdoc).toContain(marker);
+    await clickAction(el, 'edit');
+    await flush();
+    const editor = EditorView.findFromDOM(el.querySelector('.cm-editor')!);
+    if (!editor) throw new Error('未挂载源码编辑器');
+    expect(editor.state.sliceDoc()).toBe(raw);
+    editor.dispatch({ changes: { from: raw.length, insert: ' ' } });
+    expect(editor.state.sliceDoc()).toBe(raw + ' ');
   });
 
   it('JSON 源码按缩进排开，解析不了就显示原文', async () => {

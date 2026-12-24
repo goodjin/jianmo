@@ -56,6 +56,14 @@ describe('isOpenableDocumentName', () => {
 });
 
 describe('previewKindFromName', () => {
+  it.each([
+    ['plot.mmd', 'mermaid'], ['FLOW.MERMAID', 'mermaid'],
+    ['formula.tex', 'math'], ['formula.LaTeX', 'math'],
+  ])('%s 可打开并按 %s 渲染', (name, kind) => {
+    expect(isOpenableDocumentName(name)).toBe(true);
+    expect(previewKindFromName(name)).toBe(kind);
+  });
+
   it('Markdown 仍排版，JSON 走树，其它文本保持原文', () => {
     expect(previewKindFromName('')).toBe('markdown');
     expect(previewKindFromName('a.md')).toBe('markdown');
@@ -72,6 +80,8 @@ describe('previewKindFromName', () => {
     expect(previewKindFromName('notes.md.html')).toBe('html');
     expect(previewKindFromName('page.html.md')).toBe('markdown');
     expect(previewKindFromName('style.css')).toBe('plain');
+    expect(previewKindFromName('/docs/icon.SVG')).toBe('svg');
+    expect(previewKindFromName('icon.svg.txt')).toBe('plain');
     expect(previewKindFromName('app.js')).toBe('plain');
     expect(htmlKindFromName('page.html')).toBe('html');
     expect(htmlKindFromName('report.json')).toBeNull();

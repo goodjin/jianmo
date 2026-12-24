@@ -172,6 +172,28 @@ describe('exportMarkdownDocument', () => {
     expect(html).toContain('&lt;script&gt;');
   });
 
+  it('SVG 导出仍是独立图片，不把源码作为 HTML 执行', async () => {
+    const dir = tempDir();
+    const markdown = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="10"/></svg>';
+    const written = await exportMarkdownDocument({
+      format: 'html',
+      markdown,
+      tabKind: 'doc',
+      sourcePath: path.join(dir, 'icon.svg'),
+      outputPath: path.join(dir, 'icon.html'),
+      documentDir: dir,
+      includeToc: false,
+      htmlTheme: 'default',
+      copyLocalImages: false,
+      mermaidScriptBundling: 'embedded',
+      pdf: pdfConfig,
+      printPdf: vi.fn(),
+    });
+    const html = fs.readFileSync(written, 'utf8');
+    expect(html).toContain('data:image/svg+xml;base64,' + Buffer.from(markdown).toString('base64'));
+    expect(html).not.toContain('<svg');
+  });
+
   it('CSV 导出成表格，逗号不会被当成 Markdown 正文', async () => {
     const dir = tempDir();
     const written = await exportMarkdownDocument({

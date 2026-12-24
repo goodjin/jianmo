@@ -84,6 +84,21 @@ describe('createHostBridge.handleMessage', () => {
     expect(pv!.payload.html).toContain('正文段落');
   });
 
+  it('SVG 使用当前源码作为图片，不把标签或事件放进页面', async () => {
+    const content = '<svg xmlns="http://www.w3.org/2000/svg" onload="run()"><text>你好</text></svg>';
+    const { bridge, sent } = makeBridge({
+      getCurrentContent: () => content,
+      getCurrentFilePath: () => '/docs/icon.svg',
+    });
+    await bridge.handleMessage({ type: 'REQUEST_PREVIEW_HTML', payload: {} } as never);
+    const { html } = sent[0].payload as { html: string };
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const src = doc.querySelector('img')!.getAttribute('src');
+    expect(src).toBe('data:image/svg+xml;base64,' + Buffer.from(content).toString('base64'));
+    expect(doc.querySelector('svg, [onload], script')).toBeNull();
+    expect(html).toContain('data-markly-preview-theme');
+  });
+
   it('REQUEST_PREVIEW_HTML 可按偏好隐藏文档上方目录', async () => {
     const withToc = makeBridge({
       getCurrentContent: () => '# 甲\n\n## 乙\n\n正文。',
@@ -321,15 +336,18 @@ describe('预览 HTML 的主题与字体', () => {
     const wrapped = makeBridge();
     await wrapped.bridge.handleMessage({ type: 'REQUEST_PREVIEW_HTML', payload: {} } as never);
     const html = String((wrapped.sent.find((m) => m.type === 'PREVIEW_HTML')?.payload as { html: string }).html);
-    expect(html).toContain('class="markly-wrap"');
+    const wrappedBody = new DOMParser().parseFromString(html, 'text/html').body;
+    expect(wrappedBody.classList.contains('markly-wrap')).toBe(true);
+    expect(wrappedBody.classList.contains('markly-width-full')).toBe(true);
     expect(html).toContain('max-width: none;');
     expect(html).not.toContain('1360px');
 
     const scrolled = makeBridge({ getWordWrap: () => false });
     await scrolled.bridge.handleMessage({ type: 'REQUEST_PREVIEW_HTML', payload: {} } as never);
     const plain = String((scrolled.sent.find((m) => m.type === 'PREVIEW_HTML')?.payload as { html: string }).html);
-    expect(plain).toMatch(/<body[^>]*class="markly-scroll"/);
-    expect(plain).not.toMatch(/<body[^>]*markly-wrap/);
+    const scrolledBody = new DOMParser().parseFromString(plain, 'text/html').body;
+    expect(scrolledBody.classList.contains('markly-scroll')).toBe(true);
+    expect(scrolledBody.classList.contains('markly-wrap')).toBe(false);
   });
 
   it('当前文件是 CSV 时预览画表格，而不是纯文本或 Markdown', async () => {

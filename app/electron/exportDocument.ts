@@ -6,10 +6,11 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { buildExportHtmlString, exportToHtml } from '../../src/core/export/htmlExport';
 import type { MermaidScriptBundling } from '../../src/core/export/mermaidExport';
-import { previewKindFromName } from './documentKind';
+import { isVisualKind, previewKindFromName } from './documentKind';
 import { isAppExportFormat, type AppExportFormat } from './exportTypes';
 import { buildCsvPreviewHtml } from './csvView';
 import { buildHtmlPreviewHtml } from './htmlView';
+import { buildVisualPreviewHtml } from './visualView';
 import { buildPlainPreviewHtml } from './plainView';
 import { inlineLocalPreviewImages } from './previewImages';
 
@@ -140,6 +141,8 @@ export async function exportMarkdownDocument(input: AppExportInput): Promise<str
     plainHtml = buildCsvPreviewHtml(input.markdown, previewKind);
   } else if (previewKind === 'html') {
     plainHtml = buildHtmlPreviewHtml(input.markdown);
+  } else if (isVisualKind(previewKind)) {
+    plainHtml = buildVisualPreviewHtml(input.markdown, previewKind);
   }
   if (plainHtml !== null) {
     if (input.format === 'html') {
