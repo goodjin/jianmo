@@ -42,6 +42,7 @@ export interface ElectronAppBridge {
   pickFileTreeRoot?: () => Promise<unknown>;
   setFileTreeRoot?: (dir: string) => Promise<unknown>;
   listFileTree?: (dir: string, showHidden?: boolean) => Promise<unknown>;
+  searchFileTree?: (dir: string, query: string, showHidden: boolean) => Promise<unknown>;
   revealInFolder?: (filePath: string) => Promise<boolean>;
   renameFile?: (from: string, name: string) => Promise<unknown>;
   trashFile?: (filePath: string) => Promise<unknown>;

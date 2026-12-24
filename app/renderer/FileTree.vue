@@ -2,12 +2,38 @@
   <aside class="file-tree" :class="{ collapsed }" @click="onTreeBlankClick">
     <template v-if="!collapsed">
       <div v-if="root" class="file-root" :title="root">{{ rootName }}</div>
+      <div v-if="root" class="tree-search">
+        <svg aria-hidden="true" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7">
+          <circle cx="8.5" cy="8.5" r="5.8" />
+          <path d="M13 13L18 18" />
+        </svg>
+        <input
+          v-model="query"
+          type="search"
+          aria-label="搜索文件夹和文件"
+          placeholder="搜索文件夹和文件"
+          @keydown.esc.stop.prevent="query = ''"
+        />
+      </div>
       <div v-if="rootBusy" class="file-empty">加载中…</div>
+      <div v-else-if="rootErr" class="file-empty">{{ rootErr }}</div>
+      <div v-else-if="needle" class="tree-scroll">
+        <ul v-if="matches.length" class="tree" role="tree" aria-label="搜索结果">
+          <FileTreeNode
+            v-for="entry in matches"
+            :key="entry.path"
+            :entry="entry"
+            :depth="0"
+            :search-root="root"
+            @select="selectMatch(entry)"
+          />
+        </ul>
+        <div v-if="searchNote" class="tree-note" role="status">{{ searchNote }}</div>
+      </div>
       <template v-else>
-        <div v-if="rootErr" class="file-empty">{{ rootErr }}</div>
         <p v-if="createNotice" class="tree-notice">{{ createNotice }}</p>
         <div class="tree-scroll">
-          <ul class="tree" role="tree" aria-label="文件">
+          <ul ref="tree" class="tree" role="tree" aria-label="文件">
             <li
               v-if="creatingPath && creatingPath === root"
               class="tree-create-row"
@@ -131,6 +157,58 @@ const expanded = reactive<Record<string, boolean>>({});
 const cache = reactive<Record<string, FileTreeEntry[] | undefined>>({});
 const loading = reactive<Record<string, boolean>>({});
 const errors = reactive<Record<string, string>>({});
+const query = ref('');
+const tree = ref<HTMLElement>();
+const needle = computed(() => query.value.trim());
+const matches = ref<FileTreeEntry[]>([]);
+const searchNote = ref('');
+const searchRevision = ref(0);
+
+watch([needle, root, () => props.showHidden, () => props.collapsed, searchRevision], (
+  [text, dir, hidden, collapsed], _, onCleanup
+) => {
+  matches.value = [];
+  if (!text || !dir || collapsed) return;
+  searchNote.value = '搜索中…';
+  const search = electronApp()?.searchFileTree;
+  let stale = false;
+  let pending = false;
+  const timer = setTimeout(async () => {
+    pending = true;
+    try {
+      const result = parseFileTreeResult(await search?.(dir, text, !!hidden));
+      if (stale) return;
+      matches.value = result.entries;
+      searchNote.value = result.error || (result.entries.length ? '' : '没有匹配的文件夹或文件');
+    } catch {
+      if (!stale) searchNote.value = '搜索失败，请重试';
+    } finally {
+      pending = false;
+    }
+  }, 200);
+  onCleanup(() => {
+    stale = true;
+    clearTimeout(timer);
+    if (pending) void search?.(dir, '', false).catch(() => {});
+  });
+});
+
+async function selectMatch(entry: FileTreeEntry): Promise<void> {
+  query.value = '';
+  if (entry.kind === 'file') {
+    await openFile(entry.path);
+    return;
+  }
+  const currentRoot = root.value;
+  for (const dir of [currentRoot, ...ancestorDirs(currentRoot, entry.path), entry.path]) {
+    if (currentRoot !== root.value || needle.value) return;
+    if (dir !== currentRoot) expanded[dir] = true;
+    await fetchDir(dir);
+  }
+  await nextTick();
+  const rows = tree.value?.querySelectorAll<HTMLElement>('.tree-row');
+  if (rows) Array.from(rows).find(row => row.dataset.path === entry.path)?.focus();
+}
 
 const rootName = computed(() => displayNameFromPath(root.value).fileName || root.value);
 const canGoUp = computed(() => canGoToParent(root.value));
@@ -241,6 +319,7 @@ async function reveal(filePath: string): Promise<void> {
 
 async function applyRoot(next: string, keepCreate = false): Promise<void> {
   const changed = next !== root.value;
+  if (changed) query.value = '';
   root.value = next;
   if (!next) {
     clearTree();
@@ -309,6 +388,7 @@ function showChosenFolder(next: string): void {
 
 async function onRefresh(): Promise<void> {
   if (!root.value) return;
+  searchRevision.value++;
   const openDirs = Object.keys(expanded).filter((key) => expanded[key]);
   await fetchDir(root.value);
   for (const dir of openDirs) await fetchDir(dir);
@@ -415,6 +495,7 @@ async function confirmTrash(): Promise<void> {
   }
   forgetPath(current.path);
   const parent = parentDir(current.path);
+  searchRevision.value++;
   if (parent) await fetchDir(parent);
 }
 
@@ -476,6 +557,7 @@ async function commitRename(): Promise<void> {
     }
     forgetPath(from);
     const parent = parentDir(from);
+    searchRevision.value++;
     if (parent) await fetchDir(parent);
   } finally {
     renameBusy = false;
@@ -840,6 +922,32 @@ onUnmounted(() => {
   text-overflow: ellipsis;
   flex-shrink: 0;
 }
+.tree-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 10px 0;
+  padding: 0 8px;
+  height: 28px;
+  flex-shrink: 0;
+  border: 1px solid var(--markly-border-color, #d0d7de);
+  border-radius: var(--app-radius-md);
+  background: var(--markly-background, #fff);
+  color: var(--markly-textSecondary, #57606a);
+}
+.tree-search:focus-within { border-color: var(--markly-primary, #0969da); }
+.tree-search input {
+  min-width: 0;
+  flex: 1;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--markly-text, #24292e);
+  font: inherit;
+  font-size: 12px;
+}
+.tree-search input::placeholder { color: var(--markly-textSecondary, #57606a); }
 .file-empty {
   padding: 16px 12px;
   color: var(--markly-textSecondary, #57606a);

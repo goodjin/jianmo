@@ -2,34 +2,33 @@
   <li
     class="tree-node"
     role="treeitem"
-    :aria-expanded="entry.kind === 'dir' ? String(open) : undefined"
+    :aria-expanded="!searchRoot && entry.kind === 'dir' ? String(open) : undefined"
     :aria-selected="String(selected)"
   >
     <template v-if="renaming">
-    <div
-      class="tree-row renaming"
-      :class="{ selected }"
-      :style="{ paddingLeft: 8 + depth * 14 + 'px' }"
-      :data-path="entry.path"
-    >
-      <span class="twist" aria-hidden="true"></span>
-      <span class="tree-icon" :data-icon="iconKey" aria-hidden="true" v-html="iconSvg"></span>
-      <input
-        class="tree-rename"
-        :value="renameDraft"
-        aria-label="新文件名"
-        @click.stop
-        @mousedown.stop
-        @input="onRenameInput"
-        @keydown.enter.prevent="onCommitRename"
-        @keydown.escape.prevent="onCancelRename"
-        @blur="onCommitRename"
-      />
-    </div>
-      <p v-if="renameError" class="tree-rename-error">{{ renameError }}</p>
+      <div
+        class="tree-row renaming"
+        :class="{ selected }"
+        :style="{ paddingLeft: 8 + depth * 14 + 'px' }"
+        :data-path="entry.path"
+      >
+        <span class="twist" aria-hidden="true"></span>
+        <FileTreeIcon :entry="entry" :open="open" />
+        <input
+          class="tree-rename"
+          :value="renameDraft"
+          aria-label="新文件名"
+          @click.stop
+          @mousedown.stop
+          @input="onRenameInput"
+          @keydown.enter.prevent="onCommitRename"
+          @keydown.escape.prevent="onCancelRename"
+          @blur="onCommitRename"
+        />
+      </div>
     </template>
     <button
-      v-if="!renaming"
+      v-else
       type="button"
       class="tree-row"
       :class="rowClass"
@@ -39,10 +38,14 @@
       @click="onClick"
       @contextmenu="onContextMenu"
     >
-      <span class="twist" aria-hidden="true">{{ twist }}</span>
-      <span class="tree-icon" :data-icon="iconKey" aria-hidden="true" v-html="iconSvg"></span>
-      <span class="tree-name">{{ entry.name }}</span>
+      <svg v-if="!searchRoot" class="twist" aria-hidden="true" viewBox="0 0 12 12">
+        <path v-if="entry.kind === 'dir'" :d="open ? 'M2 4L6 8L10 4' : 'M4 2L8 6L4 10'"
+          stroke="currentColor" stroke-width="1.5" fill="none" />
+      </svg>
+      <FileTreeIcon :entry="entry" :open="open" />
+      <span class="tree-name">{{ entry.name }}<small v-if="location">{{ location }}</small></span>
     </button>
+    <p v-if="renaming && renameError" class="tree-rename-error">{{ renameError }}</p>
     <ul v-if="entry.kind === 'dir' && open" class="tree-children" role="group">
       <li
         v-if="isCreating"
@@ -86,21 +89,23 @@
 import { computed, inject } from 'vue';
 import type { FileTreeEntry } from '../electron/fileTreeModel';
 import FileTreeNode from './FileTreeNode.vue';
+import FileTreeIcon from './FileTreeIcon.vue';
+import { displayDirFromPath } from './documentMeta';
 import { FileTreeKey } from './fileTreeContext';
-import { fileIconKey, iconShape, type FileIconKey } from './fileIcon';
 
-const props = defineProps<{ entry: FileTreeEntry; depth: number; showHidden?: boolean }>();
+const props = defineProps<{ entry: FileTreeEntry; depth: number; showHidden?: boolean; searchRoot?: string }>();
+const emit = defineEmits<{ (e: 'select'): void }>();
+const location = computed(() => props.searchRoot
+  ? displayDirFromPath(props.entry.path.slice(props.searchRoot.length).replace(/^[/\\]/, ''))
+  : '');
 const ctx = inject(FileTreeKey);
 
 const activePath = computed(() => ctx?.activePath.value ?? '');
 const selected = computed(() => !!ctx && ctx.selectedPath.value === props.entry.path);
-const open = computed(() => ctx?.expanded[props.entry.path] === true);
+const open = computed(() => !props.searchRoot && ctx?.expanded[props.entry.path] === true);
 const children = computed(() => ctx?.cache[props.entry.path] ?? []);
 const busy = computed(() => ctx?.loading[props.entry.path] === true && ctx?.cache[props.entry.path] === undefined);
 const err = computed(() => (open.value ? ctx?.errors[props.entry.path] ?? '' : ''));
-const twist = computed(() => (props.entry.kind === 'dir' ? (open.value ? '▾' : '▸') : ''));
-const iconKey = computed<FileIconKey>(() => fileIconKey(props.entry));
-const iconSvg = computed(() => `<svg viewBox="0 0 16 16" width="16" height="16" fill="none">${iconShape(iconKey.value)}</svg>`);
 const renaming = computed(() => !!ctx && ctx.renamingPath.value === props.entry.path);
 const renameDraft = computed(() => (renaming.value ? ctx?.renameDraft.value ?? '' : ''));
 const renameError = computed(() => (renaming.value ? ctx?.renameError.value ?? '' : ''));
@@ -133,6 +138,7 @@ function onCancelCreate(): void {
 }
 
 function onClick(): void {
+  if (props.searchRoot) return emit('select');
   if (!ctx) return;
   ctx.selectPath(props.entry.path);
   if (props.entry.kind === 'dir') ctx.toggleDir(props.entry.path);
@@ -239,9 +245,9 @@ function onCancelRename(): void {
 .tree-row.dir { font-weight: 600; }
 .tree-row.dir.current { font-weight: 600; }
 .twist {
-  flex: 0 0 14px;
-  width: 14px;
-  text-align: center;
+  flex: 0 0 10px;
+  width: 10px;
+  height: 10px;
   color: var(--markly-textSecondary, #57606a);
 }
 .tree-icon {
@@ -259,6 +265,14 @@ function onCancelRename(): void {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.tree-name small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--markly-textSecondary, #57606a);
 }
 .tree-rename {
   flex: 1;

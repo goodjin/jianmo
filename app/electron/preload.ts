@@ -44,6 +44,8 @@ contextBridge.exposeInMainWorld('electron', {
   setFileTreeRoot: (dir: string): Promise<string> => ipcRenderer.invoke('app:file-tree:set-root', dir),
   listFileTree: (dir: string, showHidden?: boolean): Promise<unknown> =>
     ipcRenderer.invoke('app:file-tree:list', dir, showHidden === true),
+  searchFileTree: (dir: string, query: string, showHidden: boolean): Promise<unknown> =>
+    ipcRenderer.invoke('app:file-tree:search', dir, query, showHidden),
   revealInFolder: (filePath: string): Promise<boolean> => ipcRenderer.invoke('app:reveal-in-folder', filePath),
   renameFile: (from: string, name: string): Promise<unknown> =>
     ipcRenderer.invoke('app:rename-file', { from, name }),

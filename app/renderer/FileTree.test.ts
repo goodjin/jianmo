@@ -47,6 +47,7 @@ function mount(props: Record<string, unknown> = {}): HTMLElement {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   mounted?.app.unmount();
   mounted?.el.remove();
   mounted = null;
@@ -86,9 +87,82 @@ const TREE: Record<string, FileTreeListResult> = {
   },
 };
 
-function fakeList(): ReturnType<typeof vi.fn> {
+function fakeList() {
   return vi.fn(async (dir: string) => TREE[dir] ?? { dir, entries: [], error: '' });
 }
+
+describe('文件树图标和搜索', () => {
+  async function search(el: HTMLElement, text: string): Promise<HTMLInputElement> {
+    const input = el.querySelector<HTMLInputElement>('input[type=search]')!;
+    input.value = text;
+    input.dispatchEvent(new Event('input'));
+    await nextTick();
+    await vi.advanceTimersByTimeAsync(250);
+    return input;
+  }
+
+  it('按文件类型显示不同图标，文件夹展开时切换图形', async () => {
+    const files = ['a.MDX', 'b.geojson', 'c.jsonl', 'd.txt', 'e.ts', 'f.yaml', 'g.csv'];
+    install({ listFileTree: async (dir) => dir === '/' ? {
+      dir, entries: [TREE['/'].entries[0], ...files.map(name => ({ name, path: '/' + name, kind: 'file' }))],
+    } : TREE[dir] });
+    const el = mount();
+    await flush();
+    const icons = [...el.querySelectorAll('.tree-icon')];
+    expect(icons.map(icon => icon.classList[1])).toEqual([
+      'folder', 'markdown', 'json', 'json', 'text', 'code', 'config', 'table',
+    ]);
+    const path = icons[0].querySelector('path')!;
+    const closed = path.getAttribute('d');
+    el.querySelector<HTMLButtonElement>('.tree-row.dir')!.click();
+    await flush();
+    expect(path.getAttribute('d')).not.toBe(closed);
+  });
+
+  it('搜索文件夹后定位并展开，搜索文件后直接打开', async () => {
+    vi.useFakeTimers();
+    const openPath = vi.fn(async (file: string) => file);
+    const searchFileTree = vi.fn(async (_, text) => text === 'notes'
+      ? { entries: [TREE['/docs'].entries[0]] }
+      : TREE['/docs/notes']);
+    install({ listFileTree: fakeList(), searchFileTree, openPath });
+    const el = mount({ showHidden: true });
+    await flush();
+    const input = await search(el, ' notes ');
+    expect(searchFileTree).toHaveBeenCalledWith('/', 'notes', true);
+    el.querySelector<HTMLButtonElement>('.tree-row.dir')!.click();
+    await flush();
+    expect(input.value).toBe('');
+    expect(document.activeElement?.getAttribute('data-path')).toBe('/docs/notes');
+    expect(el.querySelector('[data-path="/docs/notes/b.md"]')).not.toBeNull();
+    await search(el, 'b.md');
+    expect(el.querySelector('.tree-name small')?.textContent).toBe('docs/notes');
+    el.querySelector<HTMLButtonElement>('.tree-row')!.click();
+    await flush();
+    expect(openPath).toHaveBeenCalledWith('/docs/notes/b.md');
+    expect(input.value).toBe('');
+  });
+
+  it('忽略旧结果，Esc 清空搜索并还原展开状态', async () => {
+    vi.useFakeTimers();
+    let finish!: (page: FileTreeListResult) => void;
+    const slow = new Promise<FileTreeListResult>(resolve => { finish = resolve; });
+    install({ listFileTree: fakeList(), searchFileTree: async (_, text) =>
+      text === 'old' ? slow : { entries: [] } });
+    const el = mount({ activePath: '/docs/a.md' });
+    await flush();
+    await search(el, 'old');
+    const input = await search(el, 'nothing');
+    finish(TREE['/other']);
+    await flush();
+    expect(el.querySelector('[role=status]')?.textContent).toContain('没有匹配');
+    expect(el.querySelector('.tree-row')).toBeNull();
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await flush();
+    expect(input.value).toBe('');
+    expect(el.querySelector('.current')?.textContent).toBe('a.md');
+  });
+});
 
 describe('FileTree（树根由主进程给定，默认是用户目录）', () => {
   it('从给定的根铺开文件夹树，并自动展开当前文档所在的目录链', async () => {
