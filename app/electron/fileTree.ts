@@ -53,6 +53,42 @@ function byName(a: FileTreeEntry, b: FileTreeEntry): number {
   return a.name.localeCompare(b.name, 'zh', { numeric: true, sensitivity: 'base' });
 }
 
+/** 广度优先，浅层优先。默认根可能是整个主目录，限制队列和返回量。 */
+export async function searchFileTree(
+  root: string, query: string, showHidden: boolean, signal: AbortSignal
+): Promise<FileTreeListResult> {
+  const entries: FileTreeEntry[] = [];
+  const needle = query.trim().toLowerCase();
+  const dirs = [root];
+  let error = '';
+  const limited = '仅显示部分结果，请缩小搜索范围';
+  if (!needle || !path.isAbsolute(root)) return { dir: root, entries, error };
+  const realRoot = await fs.promises.realpath(root);
+  for (const dir of dirs) {
+    if (signal.aborted) break;
+    try {
+      if (!lexicalInside(realRoot, await fs.promises.realpath(dir))) continue;
+      const children = await fs.promises.readdir(dir, { withFileTypes: true });
+      for (const child of children) {
+        const name = child.name;
+        if (child.isSymbolicLink() || !shouldListTreeName(name, showHidden)) continue;
+        const full = path.join(dir, name);
+        if (child.isDirectory()) {
+          if (dirs.length < 5000) dirs.push(full);
+          else error = limited;
+        } else if (!child.isFile() || !isOpenableDocumentName(name)) continue;
+        if (!name.toLowerCase().includes(needle)) continue;
+        if (entries.length >= 200) return { dir: root, entries, error: limited };
+        entries.push({ name, path: full, kind: child.isDirectory() ? 'dir' : 'file' });
+      }
+    } catch (err) {
+      if (dir === root) return { dir: root, entries, error: folderListError(dir, err) };
+      error ||= '部分文件夹无法读取';
+    }
+  }
+  return { dir: root, entries, error };
+}
+
 /**
  * 默认不列以点开头的名字。打开「显示隐藏」后，点开头的文件夹和文件可以出现。
  * `.`、`..` 和 node_modules 始终不列，避免树绕回去或把依赖目录铺开。

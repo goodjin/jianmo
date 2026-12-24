@@ -7,6 +7,7 @@ import {
   FILE_TREE_ERR_OUTSIDE,
   FILE_TREE_ERR_UNREADABLE,
   listFileTree,
+  searchFileTree,
   shouldListTreeName,
 } from './fileTree';
 
@@ -40,6 +41,38 @@ describe('shouldListTreeName', () => {
     expect(shouldListTreeName('..', true)).toBe(false);
     expect(shouldListTreeName('node_modules', true)).toBe(false);
     expect(shouldListTreeName('Node_Modules', false)).toBe(false);
+  });
+});
+
+describe('searchFileTree', () => {
+  it('按名称匹配各层的文件夹和支持的文件，遵守隐藏开关和目录排除规则', async () => {
+    const root = tmpDir();
+    for (const dir of ['Notes', '.hidden', 'node_modules']) {
+      fs.mkdirSync(path.join(root, dir));
+      fs.writeFileSync(path.join(root, dir, 'NOTE.md'), '');
+    }
+    fs.writeFileSync(path.join(root, 'note.png'), '');
+    const outside = tmpDir();
+    fs.writeFileSync(path.join(outside, 'note.txt'), '');
+    fs.symlinkSync(outside, path.join(root, 'note-link'), 'junction');
+    const signal = new AbortController().signal;
+    const page = await searchFileTree(root, ' Note ', false, signal);
+    expect(page.entries.map(e => [e.kind, e.name])).toEqual([['dir', 'Notes'], ['file', 'NOTE.md']]);
+    const hidden = await searchFileTree(root, 'note', true, signal);
+    expect(hidden.entries.map(e => e.path).sort()).toEqual([
+      path.join(root, 'Notes'), path.join(root, 'Notes', 'NOTE.md'), path.join(root, '.hidden', 'NOTE.md'),
+    ].sort());
+  });
+
+  it('结果过多时提示截断，取消后不再遍历', async () => {
+    const root = tmpDir();
+    for (let i = 0; i < 201; i++) fs.writeFileSync(path.join(root, i + '.txt'), '');
+    const controller = new AbortController();
+    const result = await searchFileTree(root, 'txt', false, controller.signal);
+    expect(result.entries).toHaveLength(200);
+    expect(result.error).toContain('部分结果');
+    controller.abort();
+    expect((await searchFileTree(root, 'txt', false, controller.signal)).entries).toEqual([]);
   });
 });
 

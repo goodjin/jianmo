@@ -2,7 +2,7 @@
   <li
     class="tree-node"
     role="treeitem"
-    :aria-expanded="entry.kind === 'dir' ? String(open) : undefined"
+    :aria-expanded="!searchRoot && entry.kind === 'dir' ? String(open) : undefined"
   >
     <div
       v-if="renaming"
@@ -23,7 +23,6 @@
         @blur="onCommitRename"
       />
     </div>
-    <p v-if="renaming && renameError" class="tree-rename-error">{{ renameError }}</p>
     <button
       v-else
       type="button"
@@ -38,9 +37,14 @@
       @click="onClick"
       @contextmenu="onContextMenu"
     >
-      <span class="twist" aria-hidden="true">{{ twist }}</span>
-      <span class="tree-name">{{ entry.name }}</span>
+      <svg v-if="!searchRoot" class="twist" aria-hidden="true" viewBox="0 0 12 12">
+        <path v-if="entry.kind === 'dir'" :d="open ? 'M2 4L6 8L10 4' : 'M4 2L8 6L4 10'"
+          stroke="currentColor" stroke-width="1.5" fill="none" />
+      </svg>
+      <FileTreeIcon :entry="entry" :open="open" />
+      <span class="tree-name">{{ entry.name }}<small v-if="location">{{ location }}</small></span>
     </button>
+    <p v-if="renaming && renameError" class="tree-rename-error">{{ renameError }}</p>
     <ul v-if="entry.kind === 'dir' && open" class="tree-children" role="group">
       <li v-if="busy" class="tree-note">加载中…</li>
       <li v-else-if="err" class="tree-note">{{ err }}</li>
@@ -59,22 +63,28 @@
 import { computed, inject } from 'vue';
 import type { FileTreeEntry } from '../electron/fileTreeModel';
 import FileTreeNode from './FileTreeNode.vue';
+import FileTreeIcon from './FileTreeIcon.vue';
+import { displayDirFromPath } from './documentMeta';
 import { FileTreeKey } from './fileTreeContext';
 
-const props = defineProps<{ entry: FileTreeEntry; depth: number }>();
+const props = defineProps<{ entry: FileTreeEntry; depth: number; searchRoot?: string }>();
+const emit = defineEmits<{ (e: 'select'): void }>();
+const location = computed(() => props.searchRoot
+  ? displayDirFromPath(props.entry.path.slice(props.searchRoot.length).replace(/^[/\\]/, ''))
+  : '');
 const ctx = inject(FileTreeKey);
 
 const activePath = computed(() => ctx?.activePath.value ?? '');
-const open = computed(() => ctx?.expanded[props.entry.path] === true);
+const open = computed(() => !props.searchRoot && ctx?.expanded[props.entry.path] === true);
 const children = computed(() => ctx?.cache[props.entry.path] ?? []);
 const busy = computed(() => ctx?.loading[props.entry.path] === true && ctx?.cache[props.entry.path] === undefined);
 const err = computed(() => (open.value ? ctx?.errors[props.entry.path] ?? '' : ''));
-const twist = computed(() => (props.entry.kind === 'dir' ? (open.value ? '▾' : '▸') : ''));
 const renaming = computed(() => !!ctx && ctx.renamingPath.value === props.entry.path);
 const renameDraft = computed(() => (renaming.value ? ctx?.renameDraft.value ?? '' : ''));
 const renameError = computed(() => (renaming.value ? ctx?.renameError.value ?? '' : ''));
 
 function onClick(): void {
+  if (props.searchRoot) return emit('select');
   if (!ctx) return;
   if (props.entry.kind === 'dir') ctx.toggleDir(props.entry.path);
   else ctx.openFile(props.entry.path);
@@ -135,9 +145,9 @@ function onCancelRename(): void {
 .tree-row.dir { font-weight: 600; }
 .tree-row.dir.current { font-weight: 600; }
 .twist {
-  flex: 0 0 14px;
-  width: 14px;
-  text-align: center;
+  flex: 0 0 10px;
+  width: 10px;
+  height: 10px;
   color: var(--markly-textSecondary, #57606a);
 }
 .tree-name {
@@ -145,6 +155,14 @@ function onCancelRename(): void {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.tree-name small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--markly-textSecondary, #57606a);
 }
 .tree-rename {
   flex: 1;
