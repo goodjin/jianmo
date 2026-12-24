@@ -102,7 +102,7 @@ describe('文件树图标和搜索', () => {
   }
 
   it('按文件类型显示不同图标，文件夹展开时切换图形', async () => {
-    const files = ['a.MDX', 'b.geojson', 'c.jsonl', 'd.txt', 'e.ts', 'f.yaml', 'g.csv'];
+    const files = ['a.MDX', 'b.geojson', 'c.jsonl', 'd.txt', 'e.ts', 'f.yaml', 'g.csv', 'h.svg', 'i.mmd'];
     install({ listFileTree: async (dir) => dir === '/' ? {
       dir, entries: [TREE['/'].entries[0], ...files.map(name => ({ name, path: '/' + name, kind: 'file' }))],
     } : TREE[dir] });
@@ -110,7 +110,7 @@ describe('文件树图标和搜索', () => {
     await flush();
     const icons = [...el.querySelectorAll('.tree-icon')];
     expect(icons.map(icon => icon.classList[1])).toEqual([
-      'folder', 'markdown', 'json', 'json', 'text', 'code', 'config', 'table',
+      'folder', 'markdown', 'json', 'json', 'text', 'code', 'config', 'table', 'image', 'image',
     ]);
     const path = icons[0].querySelector('path')!;
     const closed = path.getAttribute('d');

@@ -4,11 +4,12 @@ import * as path from 'path';
 import type { JsonStore } from './jsonStore';
 import type { ExtensionConfig, ExtensionMessage, WebViewMessage } from '../../src/types';
 import { buildExportHtmlString } from '../../src/core/export/htmlExport';
-import { previewKindFromName } from './documentKind';
+import { isVisualKind, previewKindFromName } from './documentKind';
 import { buildCsvPreviewHtml } from './csvView';
 import { buildStructuredPreviewHtml } from './jsonView';
 import { buildPlainPreviewHtml } from './plainView';
 import { buildHtmlPreviewHtml } from './htmlView';
+import { buildVisualPreviewHtml } from './visualView';
 import { inlineLocalPreviewImages } from './previewImages';
 import { applyPreviewTheme } from './previewTheme';
 import { previewFontOptions } from './readingFontFace';
@@ -92,6 +93,11 @@ export function createHostBridge(opts: HostBridgeOptions) {
             if (docDir && fs.existsSync(docDir)) {
               html = inlineLocalPreviewImages(html, docDir);
             }
+            opts.sendToRenderer({ type: 'PREVIEW_HTML', payload: { html } });
+            break;
+          }
+          if (isVisualKind(kind)) {
+            const html = applyPreviewTheme(buildVisualPreviewHtml(content, kind), palette, font);
             opts.sendToRenderer({ type: 'PREVIEW_HTML', payload: { html } });
             break;
           }

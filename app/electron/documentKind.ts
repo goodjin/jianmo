@@ -13,7 +13,12 @@ import type { OsFileAssociation } from './fileAssociations';
 export type StructuredKind = 'json' | 'jsonl';
 export type TableKind = 'csv' | 'tsv';
 export type HtmlKind = 'html';
-export type PreviewKind = 'markdown' | StructuredKind | TableKind | HtmlKind | 'plain';
+export type VisualKind = 'svg' | 'mermaid' | 'math';
+export type PreviewKind = 'markdown' | StructuredKind | TableKind | HtmlKind | VisualKind | 'plain';
+
+export function isVisualKind(kind: PreviewKind): kind is VisualKind {
+  return kind === 'svg' || kind === 'mermaid' || kind === 'math';
+}
 
 /** 当作 Markdown 渲染。安装包里这一组是文档的主人。 */
 export const MARKDOWN_EXTENSIONS = ['md', 'markdown', 'mdx', 'mkd', 'mkdn', 'mdown', 'mdwn'] as const;
@@ -143,7 +148,7 @@ export const ALTERNATE_TEXT_EXTENSIONS = [
 ] as const;
 
 /** 能在应用里当文本打开，但不写进系统关联，避免双击就不再执行。 */
-export const IN_APP_ONLY_EXTENSIONS = ['bat', 'cmd', 'com', 'command', 'lock', 'ps1', 'reg'] as const;
+export const IN_APP_ONLY_EXTENSIONS = ['bat', 'cmd', 'com', 'command', 'lock', 'ps1', 'reg', 'mmd', 'mermaid'] as const;
 
 /** 没有扩展名、但约定就是文本的文件名。比较时忽略大小写。 */
 const EXTENSIONLESS_TEXT_NAMES = [
@@ -300,6 +305,10 @@ export function htmlKindFromName(name: string): HtmlKind | null {
 export function previewKindFromName(name: string): PreviewKind {
   if (!fileBasename(name)) return 'markdown';
   if (isMarkdownFileName(name)) return 'markdown';
+  const ext = fileExtension(name);
+  if (ext === 'svg') return 'svg';
+  if (ext === 'mmd' || ext === 'mermaid') return 'mermaid';
+  if (ext === 'tex' || ext === 'latex') return 'math';
   return structuredKindFromName(name) ?? tableKindFromName(name) ?? htmlKindFromName(name) ?? 'plain';
 }
 
